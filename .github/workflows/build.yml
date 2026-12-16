@@ -1,0 +1,55 @@
+name: build
+on: push
+permissions:
+  contents: write
+jobs:
+  ipa:
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - name: プロジェクト生成
+        run: |
+          brew install xcodegen
+          cat > project.yml <<'EOF'
+          name: RelicKeep
+          options:
+            bundleIdPrefix: com.example
+          targets:
+            RelicKeep:
+              type: application
+              platform: iOS
+              deploymentTarget: "17.0"
+              sources: [Sources]
+              scheme: {}
+              info:
+                path: Info.plist
+                properties:
+                  CFBundleDisplayName: Relic Keep
+                  UILaunchScreen: {}
+                  UISupportedInterfaceOrientations: [UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+                  UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+              settings:
+                SWIFT_VERSION: "5.0"
+                TARGETED_DEVICE_FAMILY: "1,2"
+          EOF
+          xcodegen generate
+      - name: ビルド
+        run: |
+          set -o pipefail
+          xcodebuild -project RelicKeep.xcodeproj -scheme RelicKeep -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO build | tee build.log || {
+            echo "::error::ビルド失敗。下の error: の行をコピーしてClaudeに貼ってください"
+            grep "error:" build.log; exit 1; }
+      - name: IPA作成と公開
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/RelicKeep.app Payload/
+          zip -qr RelicKeep.ipa Payload
+          SHA=$(shasum -a 256 RelicKeep.ipa | cut -d' ' -f1)
+          gh release create "v${{ github.run_number }}" RelicKeep.ipa \
+            --title "Relic Keep v${{ github.run_number }}" --notes "SHA256: $SHA"
