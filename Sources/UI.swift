@@ -103,47 +103,10 @@ struct Pad: View {
                     .stroke(Color.white.opacity(0.55), lineWidth: 6)
                     .rotationEffect(.degrees(-90)).padding(3)
             }
-            RText(title).font(.caption.bold())
+            RText(title).font(.system(size: max(9, size * 0.17), weight: .bold))
                 .foregroundStyle(frac > 0 ? Color.gray : Color.white)
                 .multilineTextAlignment(.center).minimumScaleFactor(0.6).padding(4)
         }.frame(width: size, height: size)
-    }
-}
-
-struct FloatStick: View {
-    let move: (CGSize) -> Void
-    @GestureState private var drag: DragGesture.Value? = nil
-
-    private func knob(_ v: DragGesture.Value) -> CGSize {
-        let x = v.translation.width, y = v.translation.height
-        let k = min(1, 56 / max(1, hypot(x, y)))
-        return CGSize(width: x * k, height: y * k)
-    }
-    private func output(_ v: DragGesture.Value) -> CGSize {
-        let k = knob(v)
-        let r = hypot(k.width, k.height)
-        guard r > 8 else { return .zero }
-        let m = pow((r - 8) / 48, 1.3) * 60
-        return CGSize(width: k.width / r * m, height: k.height / r * m)
-    }
-
-    var body: some View {
-        ZStack(alignment: .topLeading) {
-            Color.clear.contentShape(Rectangle())
-            if let v = drag {
-                Circle().fill(Color.black.opacity(0.3)).overlay(Circle().stroke(gold.opacity(0.8), lineWidth: 2))
-                    .frame(width: 130, height: 130).position(v.startLocation)
-                Circle().fill(Color.white.opacity(0.6)).frame(width: 54, height: 54)
-                    .position(x: v.startLocation.x + knob(v).width, y: v.startLocation.y + knob(v).height)
-            } else {
-                Circle().stroke(Color.white.opacity(0.25), lineWidth: 2)
-                    .frame(width: 110, height: 110).position(x: 85, y: 130)
-            }
-        }
-        .frame(width: 280, height: 210)
-        .gesture(DragGesture(minimumDistance: 0).updating($drag) { v, s, _ in s = v })
-        .onChange(of: drag.map { output($0) } ?? .zero) { _, v in move(v) }
-        .onDisappear { move(.zero) }
     }
 }
 
@@ -172,11 +135,13 @@ struct PlayView: View {
     @ObservedObject var net: Net
     @State var quit = false
     @State var chatOpen = false
+    @State var editCtl = false
 
     var body: some View {
         ZStack {
             SceneHolder(game: game).ignoresSafeArea()
             hud
+            PlayControls(game: game)
             Rectangle().fill(game.flashColor ?? Color.clear).ignoresSafeArea().allowsHitTesting(false)
                 .animation(.easeOut(duration: 0.2), value: game.flashColor != nil)
             if let b = game.banner { bannerView(b) }
@@ -184,6 +149,9 @@ struct PlayView: View {
             if game.altarOpen { altarOverlay }
             if game.shopOpen { shopOverlay }
             if game.phase == .win || game.phase == .lose { resultOverlay }
+            if editCtl {
+                ControlEditorView(game: game) { editCtl = false; if !game.pvp { game.holdUI = false } }
+            }
         }
         .confirmationDialog(game.pvp ? "対戦を中断しますか？（不戦敗になります）" : "探索を中断して拠点へ戻りますか？（入手済みの素材は保持されます）", isPresented: $quit, titleVisibility: .visible) {
             Button("拠点へ戻る", role: .destructive) {
@@ -228,7 +196,6 @@ struct PlayView: View {
             if game.pvp { oppBar }
             RText(game.message).font(.callout.bold()).shadow(radius: 3).frame(maxWidth: .infinity)
             Spacer()
-            controls
         }.padding(.horizontal, 24).padding(.vertical, 12)
     }
 
@@ -261,9 +228,11 @@ struct PlayView: View {
     var topRight: some View {
         VStack(alignment: .trailing, spacing: 4) {
             HStack {
-                Button { game.usePotion() } label: {
-                    RText("🧪 \(game.pro.potions)").font(.callout.bold()).padding(6).background(ink.opacity(0.7), in: Capsule())
-                }.foregroundStyle(.white).buttonStyle(PressStyle())
+                if !game.pvp {
+                    Button { editCtl = true; game.holdUI = true } label: {
+                        RText("操作設定").font(.callout.bold()).padding(6).background(ink.opacity(0.7), in: Capsule())
+                    }.foregroundStyle(.white).buttonStyle(PressStyle())
+                }
                 if game.pvp {
                     Button { chatOpen = true } label: {
                         RText("💬\(net.unread > 0 ? " \(net.unread)" : "")").font(.callout.bold()).padding(6).background(ink.opacity(0.7), in: Capsule())
@@ -316,25 +285,6 @@ struct PlayView: View {
                 RText("\(Int(game.oppHP)) / \(Int(game.oppMax))").font(.system(size: 9, weight: .bold)).frame(maxWidth: .infinity)
             }.frame(width: 300, height: 14)
         }.frame(maxWidth: .infinity)
-    }
-
-    var controls: some View {
-        HStack(alignment: .bottom, spacing: 0) {
-            FloatStick { game.stick = $0 }
-            Spacer(minLength: 0)
-            HStack(alignment: .bottom, spacing: 4) {
-                VStack(spacing: 4) {
-                    TouchPad(down: { game.useSkill() }) { Pad(title: game.job.skill, size: 76, frac: game.cdSkill) }
-                    TouchPad(down: { game.roll() }) { Pad(title: "回避", size: 70, frac: game.cdRoll) }
-                }
-                VStack(spacing: 4) {
-                    TouchPad(down: { game.useArt() }) {
-                        Pad(title: game.stats.element.art, size: 72, frac: game.cdArt, tint: game.stats.element.ui)
-                    }
-                    TouchPad(down: { game.attacking = true }, up: { game.attacking = false }) { Pad(title: "攻撃", size: 112) }
-                }
-            }
-        }.foregroundStyle(.white)
     }
 
     var chooseOverlay: some View {
@@ -436,11 +386,12 @@ struct HubView: View {
     @ObservedObject var game: Game
     @ObservedObject var net: Net
     @State var tab = 0
+    @State var editCtl = false
     let tabs: [(String, String)] = [("menu_sortie", "出撃"), ("menu_equipment", "装備"), ("menu_smith", "鍛冶"), ("menu_shop", "商人"), ("menu_growth", "成長"), ("menu_book", "図鑑"), ("menu_net", "通信")]
 
     var body: some View {
         ZStack {
-            HubSceneView(job: Job(rawValue: game.pro.job) ?? .sword).ignoresSafeArea()
+            HubSceneView(job: Job(rawValue: game.pro.job) ?? .sword, look: game.pro.look()).ignoresSafeArea()
                 .onAppear { Sound.shared.bgm(-1) }
             Color.black.opacity(0.28).ignoresSafeArea()
             VStack(spacing: 6) {
@@ -451,6 +402,7 @@ struct HubView: View {
                 }
             }.padding(.horizontal, 10).padding(.vertical, 6)
         }.foregroundStyle(.white)
+            .fullScreenCover(isPresented: $editCtl) { ControlEditorView(game: game) { editCtl = false } }
     }
 
     var nav: some View {
@@ -495,6 +447,10 @@ struct HubView: View {
             chip("PT \(p.points)", p.points > 0 ? Color.yellow.opacity(0.4) : Color.white.opacity(0.12))
             chip("\(p.depth + 1)周目まで解放")
             Spacer()
+            Button { editCtl = true } label: {
+                Text(verbatim: "操作設定").font(.caption.bold()).padding(.horizontal, 8).padding(.vertical, 3)
+                    .overlay(RoundedRectangle(cornerRadius: 5).stroke(gold, lineWidth: 1))
+            }.foregroundStyle(gold)
             SoundToggle()
         }.padding(.horizontal, 10).padding(.vertical, 5)
             .background(Color.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))

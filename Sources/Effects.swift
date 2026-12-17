@@ -488,10 +488,12 @@ func makeHubScene() -> (SCNScene, SCNNode) {
 
 struct HubSceneView: UIViewRepresentable {
     let job: Job
+    var look: HeroLook = .none
     final class Box {
         var scene: SCNScene
         var holder: SCNNode
         var last = -1
+        var lastLook: HeroLook? = nil
         init() { let r = makeHubScene(); scene = r.0; holder = r.1 }
     }
     func makeCoordinator() -> Box { Box() }
@@ -505,10 +507,11 @@ struct HubSceneView: UIViewRepresentable {
     }
     func updateUIView(_ v: SCNView, context: Context) {
         let b = context.coordinator
-        if b.last != job.rawValue {
+        if b.last != job.rawValue || b.lastLook != look {
             b.last = job.rawValue
+            b.lastLook = look
             b.holder.childNodes.forEach { $0.removeFromParentNode() }
-            let h = hero(job)
+            let h = hero(job, look: look)
             b.holder.addChildNode(h)
             if let body = h.childNode(withName: "body", recursively: false) {
                 body.runAction(.repeatForever(.sequence([.moveBy(x: 0, y: 0.05, z: 0, duration: 0.9), .moveBy(x: 0, y: -0.05, z: 0, duration: 0.9)])))

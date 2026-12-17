@@ -63,55 +63,6 @@ func flameSystem(_ c: UIColor) -> SCNParticleSystem {
     return ps
 }
 
-// MARK: - 主人公
-
-func hero(_ job: Job) -> SCNNode {
-    let n = SCNNode(), body = SCNNode(), wpn = SCNNode()
-    body.name = "body"; wpn.name = "wpn"
-    n.addChildNode(body)
-    let skin = UIColor(red: 0.95, green: 0.77, blue: 0.62, alpha: 1)
-    let dark = UIColor(white: 0.16, alpha: 1)
-    let cloth = job.color
-    let leather = UIColor(red: 0.35, green: 0.22, blue: 0.12, alpha: 1)
-    body.addChildNode(part(box(0.22, 0.5, 0.26), dark, -0.2, 0.25, 0))
-    body.addChildNode(part(box(0.22, 0.5, 0.26), dark, 0.2, 0.25, 0))
-    body.addChildNode(part(box(0.72, 0.75, 0.44), cloth, 0, 0.88, 0))
-    body.addChildNode(part(box(0.78, 0.12, 0.48), leather, 0, 0.55, 0))
-    body.addChildNode(part(box(0.76, 0.08, 0.46), goldUI, 0, 1.23, 0))
-    body.addChildNode(part(box(0.2, 0.6, 0.22), cloth, -0.48, 0.88, 0))
-    body.addChildNode(part(box(0.2, 0.6, 0.22), cloth, 0.48, 0.88, 0))
-    body.addChildNode(part(box(0.52, 0.5, 0.5), skin, 0, 1.52, 0))
-    body.addChildNode(part(box(0.09, 0.12, 0.04), UIColor.black, -0.13, 1.55, 0.26))
-    body.addChildNode(part(box(0.09, 0.12, 0.04), UIColor.black, 0.13, 1.55, 0.26))
-    wpn.simdPosition = SIMD3<Float>(0.62, 0.85, 0.15)
-    switch job {
-    case .sword:
-        body.addChildNode(part(box(0.58, 0.18, 0.56), UIColor(red: 0.3, green: 0.18, blue: 0.1, alpha: 1), 0, 1.8, 0))
-        wpn.addChildNode(part(box(0.1, 0.12, 1.2), UIColor(white: 0.85, alpha: 1), 0, 0, 0.7))
-        wpn.addChildNode(part(box(0.34, 0.08, 0.1), goldUI, 0, 0, 0.08))
-        body.addChildNode(part(box(0.1, 0.75, 0.55), UIColor.gray, -0.62, 0.9, 0.12))
-        body.addChildNode(part(box(0.12, 0.3, 0.3), goldUI, -0.65, 0.95, 0.12))
-    case .bow:
-        body.addChildNode(part(cone(0.0, 0.46, 0.5), UIColor(red: 0.12, green: 0.4, blue: 0.2, alpha: 1), 0, 1.95, 0))
-        wpn.addChildNode(part(box(0.07, 1.25, 0.12), UIColor.brown, 0, 0.1, 0.35))
-        wpn.addChildNode(part(box(0.02, 1.15, 0.02), UIColor.white, 0, 0.1, 0.2))
-        body.addChildNode(part(box(0.22, 0.6, 0.2), leather, 0.12, 1.0, -0.34))
-    case .mage:
-        body.addChildNode(part(cone(0.0, 0.55, 0.85), UIColor(red: 0.3, green: 0.12, blue: 0.5, alpha: 1), 0, 2.15, 0))
-        body.addChildNode(part(box(0.9, 0.08, 0.9), UIColor(red: 0.3, green: 0.12, blue: 0.5, alpha: 1), 0, 1.78, 0))
-        wpn.addChildNode(part(box(0.08, 1.6, 0.08), UIColor.brown, 0, 0.35, 0.2))
-        wpn.addChildNode(glow(ball(0.17), UIColor.cyan, 0, 1.2, 0.2))
-    case .priest:
-        body.addChildNode(part(cone(0.18, 0.4, 0.5), UIColor.white, 0, 1.95, 0))
-        let halo = glow(SCNTorus(ringRadius: 0.3, pipeRadius: 0.03), UIColor.systemYellow, 0, 2.25, 0)
-        body.addChildNode(halo)
-        wpn.addChildNode(part(box(0.08, 1.5, 0.08), UIColor.systemYellow, 0, 0.3, 0.2))
-        wpn.addChildNode(part(box(0.45, 0.1, 0.08), UIColor.systemYellow, 0, 0.85, 0.2))
-    }
-    body.addChildNode(wpn)
-    return n
-}
-
 // MARK: - 敵モデル
 
 func foeModel(_ k: Kind, _ tint: UIColor) -> SCNNode {

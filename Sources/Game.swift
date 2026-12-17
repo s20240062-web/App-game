@@ -222,6 +222,7 @@ struct FeedItem: Identifiable {
     @Published var oppMax: Float = 1
     @Published var oppName = ""
     @Published var pro = Progress.load() { didSet { scheduleSave() } }
+    @Published var ctl = ControlLayout.load()
 
     let scene = SCNScene()
     let camera = SCNNode()
@@ -449,7 +450,7 @@ struct FeedItem: Identifiable {
     }
 
     func spawnPlayer(_ pos: SIMD3<Float>) {
-        let n = hero(job)
+        let n = hero(job, look: pvp && pvpNorm ? HeroLook.none : pro.look())
         n.simdPosition = pos
         n.simdEulerAngles.y = Float.pi
         playerBody = n.childNode(withName: "body", recursively: false)
