@@ -369,6 +369,7 @@ struct FeedItem: Identifiable {
     }
 
     func start(job j: Job, area: Int, depth d: Int) {
+        Sound.shared.bgm(area)
         job = j
         areaIdx = min(max(area, 0), Area.all.count - 1)
         depth = max(0, min(d, pro.depth))
@@ -385,6 +386,7 @@ struct FeedItem: Identifiable {
     }
 
     func toHub() {
+        Sound.shared.bgm(-1)
         phase = .hub
         choices = []; altarOpen = false; holdUI = false; shopOpen = false
         bossFrac = 0; puzzleHint = ""
@@ -819,6 +821,7 @@ struct FeedItem: Identifiable {
     }
 
     func attack() {
+        Sound.shared.play(.attack)
         let p = player.simdPosition
         let speedUp = 1 + stats[.aspd] / 100 + (stats.has(.rapid) ? 0.2 : 0)
         attackCool = job.interval / speedUp
@@ -1033,6 +1036,7 @@ struct FeedItem: Identifiable {
     }
 
     func dealt(_ f: Foe, _ d: Float) {
+        Sound.shared.play(d >= f.hp ? .kill : .hit)
         f.hp -= d
         damageF += d
         dpsLog.append((time, d))
@@ -1101,6 +1105,7 @@ struct FeedItem: Identifiable {
         hp -= d
         invuln = 0.3
         shake = max(shake, 0.3)
+        Sound.shared.play(.hurt)
         popup("-\(Int(d))", player.simdPosition, UIColor.systemRed, 1.3)
         spark(player.simdPosition + SIMD3<Float>(0, 1, 0), UIColor.red, 8, 0.12, 3)
         screenFlash(Color.red.opacity(0.22))

@@ -177,7 +177,7 @@ extension Game {
         p.xp += n
         var up = 0
         while p.level < Progress.maxLevel && p.xp >= p.xpNeed {
-            p.xp -= p.xpNeed; p.level += 1; p.points += 2; up += 1
+            p.xp -= p.xpNeed; p.level += 1; p.points += 2; up += 1; Sound.shared.play(.level)
         }
         if p.level >= Progress.maxLevel { p.xp = min(p.xp, p.xpNeed) }
         pro = p

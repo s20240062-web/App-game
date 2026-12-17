@@ -516,3 +516,80 @@ struct HubSceneView: UIViewRepresentable {
         }
     }
 }
+
+// MARK: - エリア選択のダンジョン3Dプレビュー
+
+struct DungeonPreview: UIViewRepresentable {
+    let area: Int
+    final class Coordinator { var area = -1 }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeUIView(context: Context) -> SCNView {
+        let v = SCNView()
+        v.backgroundColor = .clear
+        v.antialiasingMode = .multisampling2X
+        v.isUserInteractionEnabled = false
+        return v
+    }
+    func updateUIView(_ v: SCNView, context: Context) {
+        guard context.coordinator.area != area else { return }
+        context.coordinator.area = area
+        v.scene = Self.make(Area.all[area])
+    }
+    static func make(_ a: Area) -> SCNScene {
+        let scene = SCNScene()
+        let root = SCNNode()
+        scene.rootNode.addChildNode(root)
+        let rooms: [(Float, Float, Float)] = [(-5, 3, 4), (0, 0, 3.4), (4.5, -3.5, 5.4)]
+        for (i, r) in rooms.enumerated() {
+            let w = CGFloat(r.2)
+            root.addChildNode(part(box(w, 0.5, w), i == 1 ? a.floorB : a.floorA, r.0, -0.25, r.1))
+            root.addChildNode(part(box(w, 1.3, 0.3), a.wall, r.0, 0.65, r.1 - r.2 / 2))
+            root.addChildNode(part(box(0.3, 0.8, w), a.wall, r.0 - r.2 / 2, 0.4, r.1))
+            for dx in [-r.2 / 2, r.2 / 2] {
+                root.addChildNode(part(box(0.5, 2, 0.5), a.wall.blended(0.2), r.0 + dx, 1, r.1 - r.2 / 2))
+            }
+        }
+        for (x, z) in [(Float(-2.5), Float(1.5)), (2.1, -1.6)] {
+            let bridge = part(box(1, 0.3, 3), a.floorB, x, -0.3, z)
+            bridge.eulerAngles.y = .pi / 3.4
+            root.addChildNode(bridge)
+        }
+        let spots: [(Float, Float)] = [(-5.6, 2.6), (-4.2, 3.8), (0.4, 0.2)]
+        for (i, p) in spots.enumerated() where !a.pool.isEmpty {
+            let m = foeModel(a.pool[i % a.pool.count], a.tint)
+            m.simdPosition = SIMD3<Float>(p.0, 0, p.1)
+            m.simdScale = SIMD3<Float>(repeating: 0.8)
+            root.addChildNode(m)
+        }
+        let boss = foeModel(a.boss, a.tint)
+        boss.simdPosition = SIMD3<Float>(4.5, 0, -3.5)
+        root.addChildNode(boss)
+        let glow = SCNNode()
+        glow.light = SCNLight()
+        glow.light?.type = .omni
+        glow.light?.color = a.glow
+        glow.light?.intensity = 900
+        glow.simdPosition = SIMD3<Float>(4.5, 3, -3)
+        root.addChildNode(glow)
+        let sun = SCNNode()
+        sun.light = SCNLight()
+        sun.light?.type = .directional
+        sun.light?.color = a.sun
+        sun.eulerAngles = SCNVector3(-1.0, 0.5, 0)
+        scene.rootNode.addChildNode(sun)
+        let amb = SCNNode()
+        amb.light = SCNLight()
+        amb.light?.type = .ambient
+        amb.light?.intensity = 450
+        scene.rootNode.addChildNode(amb)
+        let cam = SCNNode()
+        cam.camera = SCNCamera()
+        cam.camera?.fieldOfView = 40
+        cam.camera?.projectionDirection = .horizontal
+        cam.simdPosition = SIMD3<Float>(0, 14, 17)
+        cam.eulerAngles.x = -0.69
+        scene.rootNode.addChildNode(cam)
+        root.runAction(.repeatForever(.sequence([.rotateTo(x: 0, y: 0.5, z: 0, duration: 4), .rotateTo(x: 0, y: -0.5, z: 0, duration: 4)])))
+        return scene
+    }
+}

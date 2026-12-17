@@ -26,6 +26,7 @@ struct PressStyle: ButtonStyle {
             .scaleEffect(configuration.isPressed ? 0.93 : 1)
             .brightness(configuration.isPressed ? 0.15 : 0)
             .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
+            .onChange(of: configuration.isPressed) { _, p in if p { Sound.shared.play(.button) } }
     }
 }
 
@@ -440,6 +441,7 @@ struct HubView: View {
     var body: some View {
         ZStack {
             HubSceneView(job: Job(rawValue: game.pro.job) ?? .sword).ignoresSafeArea()
+                .onAppear { Sound.shared.bgm(-1) }
             Color.black.opacity(0.28).ignoresSafeArea()
             VStack(spacing: 6) {
                 header
@@ -493,6 +495,7 @@ struct HubView: View {
             chip("PT \(p.points)", p.points > 0 ? Color.yellow.opacity(0.4) : Color.white.opacity(0.12))
             chip("\(p.depth + 1)周目まで解放")
             Spacer()
+            SoundToggle()
         }.padding(.horizontal, 10).padding(.vertical, 5)
             .background(Color.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
     }
@@ -516,14 +519,17 @@ struct SortieView: View {
             ScrollView {
                 VStack(spacing: 8) {
                     HStack(spacing: 12) {
-                        IconImage(Self.areaIcons[area], 72).shadow(color: Color(a.glow), radius: 12)
+                        IconImage(Self.areaIcons[area], 52).shadow(color: Color(a.glow), radius: 12)
                         VStack(alignment: .leading, spacing: 3) {
                             RText(a.name).font(.system(size: 22, weight: .black, design: .serif)).foregroundStyle(gold)
                             RText("敵Lv \(lo)〜\(lo + 9)").font(.callout.bold())
                             RText("守護者 \(a.boss.name)").font(.caption.bold()).foregroundStyle(Color(a.glow))
                             RText("\(a.element == .plain ? "耐性なし" : "耐性 \(a.element.name)")　\(a.ore.icon)\(a.ore.name)").font(.caption2)
                         }
-                        Spacer(minLength: 0)
+                    DungeonPreview(area: area).frame(minWidth: 150, maxWidth: .infinity).frame(height: 130)
+                        .background(LinearGradient(colors: [Color(a.fog), .black], startPoint: .top, endPoint: .bottom))
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(gold.opacity(0.6), lineWidth: 1.5))
                     }.card()
                     HStack(spacing: 8) { ForEach(Job.allCases) { j in jobTile(j) } }
                     HStack(spacing: 10) {
@@ -1173,5 +1179,15 @@ struct GearShowcase: View {
                 if g.uid != nil { Text(verbatim: "ダンジョン限定").font(.caption2.bold()).foregroundStyle(.pink) }
             }
         }
+    }
+}
+
+struct SoundToggle: View {
+    @State var muted = Sound.shared.muted
+    var body: some View {
+        Button { muted.toggle(); Sound.shared.muted = muted } label: {
+            Text(verbatim: muted ? "音 OFF" : "音 ON").font(.caption.bold()).padding(.horizontal, 8).padding(.vertical, 3)
+                .overlay(RoundedRectangle(cornerRadius: 5).stroke(gold, lineWidth: 1))
+        }.foregroundStyle(gold)
     }
 }
