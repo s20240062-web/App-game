@@ -386,7 +386,7 @@ enum GSkill: String, Codable, CaseIterable {
         }
     }
     var isUnique: Bool { self == .reap || self == .timeWarp || self == .starfall || self == .mirror }
-    static func pool(_ s: Slot) -> [GSkill] { allCases.filter { $0.slot == s && !$0.isUnique } }
+    static func pool(_ s: Slot) -> [GSkill] { allCases.filter { $0.slot == s.skillBase && !$0.isUnique } }
 }
 
 struct Stats {
@@ -432,9 +432,11 @@ struct Perk: Identifiable {
 // MARK: - 装備
 
 enum Slot: Int, Codable, CaseIterable {
-    case weapon, armor, charm
-    var name: String { ["武器", "防具", "護符"][rawValue] }
-    var icon: String { ["⚔️", "🛡️", "📿"][rawValue] }
+    case weapon, armor, charm, head, arms, legs, feet
+    static var allCases: [Slot] { [.weapon, .head, .armor, .arms, .legs, .feet, .charm] }
+    var name: String { ["武器", "胴", "護符", "頭", "腕", "脚", "足"][rawValue] }
+    var part: String { ["weapon", "armor", "charm", "head", "arms", "legs", "feet"][rawValue] }
+    var skillBase: Slot { [.weapon, .armor, .charm, .charm, .weapon, .armor, .armor][rawValue] }
 }
 
 struct Affix: Codable, Hashable {
@@ -517,10 +519,14 @@ struct Gear: Codable, Identifiable {
     static let bases: [[String]] = [
         ["鉄の古刃", "蒼晶の刃", "熔岩の大刃", "毒蛇の牙刀", "雷帝の戦剣", "亡者の鎌刃", "虚空の神剣"],
         ["鉄の鎧", "氷晶の鎧", "熔鋼の鎧", "毒沼の外套", "雷鳴の鎧", "墓守の甲冑", "虚空の纏い"],
-        ["古びた護符", "霜の護符", "炎の護符", "蜘蛛糸の護符", "雷晶の護符", "呪骨の護符", "虚空の護符"]
+        ["古びた護符", "霜の護符", "炎の護符", "蜘蛛糸の護符", "雷晶の護符", "呪骨の護符",  "虚空の護符"],
+        ["鉄の兜", "氷晶の兜", "熔鋼の兜", "毒蛇の頭巾", "雷帝の冠", "亡者の面頬", "虚空の兜"],
+        ["鉄の手甲", "氷晶の手甲", "熔鋼の手甲", "毒蛇の手袋", "雷帝の籠手", "亡者の手甲", "虚空の籠手"],
+        ["鉄の脚甲", "氷晶の脚甲", "熔鋼の脚甲", "毒蛇の脚衣", "雷帝の脚甲", "亡者の脚甲", "虚空の脚甲"],
+        ["鉄の靴", "氷晶の靴", "熔鋼の靴", "毒蛇の靴", "雷帝の戦靴", "亡者の靴", "虚空の靴"]
     ]
-    static let baseA: [Float] = [8, 5, 30]
-    static let baseB: [Float] = [12, 7, 35]
+    static let baseA: [Float] = [8, 5, 30, 1.5, 1, 1.25, 1]
+    static let baseB: [Float] = [12, 7, 35, 2.1, 1.4, 1.75, 1.4]
 
     var def: UniqueDef? { UniqueDef.find(uid) }
     var name: String {
@@ -534,7 +540,7 @@ struct Gear: Codable, Identifiable {
         let b = Gear.baseA[slot.rawValue] + Float(tier) * Gear.baseB[slot.rawValue]
         return b * (1 + Float(rarity) * 0.3) * (1 + Float(plus) * 0.12) * roll
     }
-    var mainLabel: String { ["攻撃力", "防御力", "体力"][slot.rawValue] }
+    var mainLabel: String { ["攻撃力", "防御力", "体力", "防御力", "防御力", "防御力", "防御力"][slot.rawValue] }
     var mainText: String { slot == .charm ? "体力 +\(Int(baseValue))" : "\(mainLabel) \(Int(baseValue))" }
     var affixText: String { affixes.map { "\($0.stat.name)+\(fmt($0.value))%" }.joined(separator: "　") }
     var skillList: [GSkill] { skills.compactMap { GSkill(rawValue: $0) } }
@@ -569,7 +575,7 @@ struct Gear: Codable, Identifiable {
 
     static func make(_ slot: Slot, tier: Int, rarity: Int, element: Element) -> Gear {
         let el: Element = slot == .weapon ? element : .plain
-        return Gear(slot: slot, tier: tier, rarity: rarity, element: el, affixes: rollAffixes(rarity, tier),
+        return Gear(slot: slot, tier: tier, rarity: rarity, element: el, affixes: rollAffixes(slot.rawValue >= 3 ? (rarity + 1) / 2 : rarity, tier),
                     skills: rollSkills(slot, skillCount(rarity)), roll: Float.random(in: 0.92...1.08))
     }
     static func unique(_ d: UniqueDef) -> Gear {
@@ -628,6 +634,10 @@ struct Progress: Codable {
     var eqW: UUID?
     var eqA: UUID?
     var eqC: UUID?
+    var eqHead: UUID?
+    var eqArms: UUID?
+    var eqLegs: UUID?
+    var eqFeet: UUID?
     var perks: [String: Int] = [:]
     var kills: [String: Int] = [:]
     var maxLv: [String: Int] = [:]
@@ -645,7 +655,7 @@ struct Progress: Codable {
     var puzzles = 0
 
     enum CodingKeys: String, CodingKey {
-        case level, xp, points, gold, potions, souls, mats, gear, eqW, eqA, eqC, perks, kills, maxLv
+        case level, xp, points, gold, potions, souls, mats, gear, eqW, eqA, eqC, eqHead, eqArms, eqLegs, eqFeet, perks, kills, maxLv
         case cleared, depth, clears, job, bestDPS, runs, shop, pvpWins, pvpLosses, uniques, pity, puzzles
     }
 
@@ -677,29 +687,29 @@ struct Progress: Codable {
     func count(_ m: Mat) -> Int { mats[m.rawValue] ?? 0 }
     mutating func add(_ m: Mat, _ n: Int) { mats[m.rawValue, default: 0] = max(0, (mats[m.rawValue] ?? 0) + n) }
     func equipped(_ s: Slot) -> Gear? {
-        let id: UUID?
-        switch s {
-        case .weapon: id = eqW
-        case .armor: id = eqA
-        case .charm: id = eqC
-        }
+        let id = self[keyPath: Progress.eqPath(s)]
         guard let want = id else { return nil }
         return gear.first { $0.id == want }
     }
-    func isEquipped(_ g: Gear) -> Bool { g.id == eqW || g.id == eqA || g.id == eqC }
-    mutating func equip(_ g: Gear) {
-        switch g.slot {
-        case .weapon: eqW = g.id
-        case .armor: eqA = g.id
-        case .charm: eqC = g.id
+    func isEquipped(_ g: Gear) -> Bool { Slot.allCases.contains { self[keyPath: Progress.eqPath($0)] == g.id } }
+    static func eqPath(_ s: Slot) -> WritableKeyPath<Progress, UUID?> {
+        switch s {
+        case .weapon: return \Progress.eqW
+        case .armor: return \Progress.eqA
+        case .charm: return \Progress.eqC
+        case .head: return \Progress.eqHead
+        case .arms: return \Progress.eqArms
+        case .legs: return \Progress.eqLegs
+        case .feet: return \Progress.eqFeet
         }
     }
-    mutating func unequip(_ s: Slot) {
-        switch s {
-        case .weapon: break
-        case .armor: eqA = nil
-        case .charm: eqC = nil
-        }
+    mutating func equip(_ g: Gear) { self[keyPath: Progress.eqPath(g.slot)] = g.id }
+    mutating func unequip(_ s: Slot) { if s != .weapon { self[keyPath: Progress.eqPath(s)] = nil } }
+    /// 装備中のシリーズ（ティア）ごとの部位数
+    var setCounts: [Int: Int] {
+        var c: [Int: Int] = [:]
+        for s in Slot.allCases { if let g = equipped(s) { c[min(max(g.tier, 0), 6), default: 0] += 1 } }
+        return c
     }
     func rank(_ k: Kind) -> Int {
         let n = kills[k.rawValue] ?? 0
@@ -720,11 +730,17 @@ struct Progress: Codable {
             guard let g = equipped(slot) else { continue }
             switch slot {
             case .weapon: s.flatAtk += g.baseValue; s.element = g.element
-            case .armor: s.flatDef += g.baseValue
+            case .armor, .head, .arms, .legs, .feet: s.flatDef += g.baseValue
             case .charm: s.flatHP += g.baseValue
             }
             for a in g.affixes { s[a.stat] += a.value }
             for k in g.skills { s.skills.insert(k) }
+        }
+        for (t, n) in setCounts {
+            let b = SetBonus.all[t]
+            if n >= 2 { s[b.two.0] += b.two.1 }
+            if n >= 4 { s.skills.insert(b.four.rawValue) }
+            if n >= 6 { s[b.six.0] += b.six.1 }
         }
         for p in Perk.all { s[p.stat] += Float(perkLevel(p.id)) * p.per }
         if s.has(.lucky) { s[.drop] += 25 }
@@ -816,6 +832,8 @@ struct Progress: Codable {
         case .weapon: m.append((Mat.fang, 4))
         case .armor:
             if t == 0 { m.append((Mat.slime, 6)) } else { m.append((Mat.plate, 4)) }
+        case .head, .arms, .legs, .feet:
+            if t == 0 { m.append((Mat.slime, 4)) } else { m.append((Mat.plate, 3)) }
         case .charm:
             m.append((Mat.feather, 5)); m.append((Mat.wing, 3))
         }
@@ -855,9 +873,9 @@ struct Progress: Codable {
     mutating func rollShop() {
         let hi = tierMax
         var list: [Gear] = []
-        for _ in 0..<6 {
+        for _ in 0..<8 {
             let t = max(0, hi - Int.random(in: 0...1))
-            let slot = Slot.allCases[Int.random(in: 0..<3)]
+            let slot = Slot.allCases.randomElement() ?? .weapon
             let el = Element.allCases[Int.random(in: 0..<4)]
             list.append(Gear.make(slot, tier: t, rarity: Gear.rollRarity([18, 34, 30, 14, 4]), element: el))
         }
@@ -914,6 +932,8 @@ extension Progress {
         mats = c.get(.mats, [String: Int]())
         gear = c.get(.gear, [Gear]())
         eqW = c.get(.eqW, UUID?.none); eqA = c.get(.eqA, UUID?.none); eqC = c.get(.eqC, UUID?.none)
+        eqHead = c.get(.eqHead, UUID?.none); eqArms = c.get(.eqArms, UUID?.none)
+        eqLegs = c.get(.eqLegs, UUID?.none); eqFeet = c.get(.eqFeet, UUID?.none)
         perks = c.get(.perks, [String: Int]()); kills = c.get(.kills, [String: Int]())
         maxLv = c.get(.maxLv, [String: Int]())
         cleared = c.get(.cleared, 0); depth = c.get(.depth, 0); clears = c.get(.clears, 0)
@@ -922,4 +942,22 @@ extension Progress {
         pvpWins = c.get(.pvpWins, 0); pvpLosses = c.get(.pvpLosses, 0)
         uniques = c.get(.uniques, [String]()); pity = c.get(.pity, 0); puzzles = c.get(.puzzles, 0)
     }
+}
+
+// MARK: - シリーズのセットボーナス（2・4・6部位）
+
+struct SetBonus {
+    let name: String
+    let two: (Stat, Float)
+    let four: GSkill
+    let six: (Stat, Float)
+    static let all: [SetBonus] = [
+        SetBonus(name: "鉄", two: (.def, 10), four: .guardian, six: (.hp, 15)),
+        SetBonus(name: "氷晶", two: (.cdr, 8), four: .frost, six: (.def, 20)),
+        SetBonus(name: "熔鋼", two: (.atk, 10), four: .rage, six: (.critDmg, 30)),
+        SetBonus(name: "毒蛇", two: (.crit, 6), four: .vamp, six: (.aspd, 12)),
+        SetBonus(name: "雷帝", two: (.aspd, 8), four: .chain, six: (.atk, 18)),
+        SetBonus(name: "亡者", two: (.hp, 12), four: .execute, six: (.crit, 12)),
+        SetBonus(name: "虚空", two: (.elem, 15), four: .overload, six: (.atk, 25))
+    ]
 }

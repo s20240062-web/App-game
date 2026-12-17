@@ -259,8 +259,8 @@ extension Game {
         for c in root.childNodes where c !== camera { c.removeFromParentNode() }
         scene.background.contents = a.fog
         scene.fogColor = a.fog
-        scene.fogStartDistance = 24
-        scene.fogEndDistance = 52
+        scene.fogStartDistance = 16
+        scene.fogEndDistance = 44
 
         let sun = SCNNode()
         let sl = SCNLight()
@@ -312,6 +312,28 @@ extension Game {
         env.addChildNode(part(box(7.7, 0.25, 1.2), a.wall.blended(0.2), 6.75, 2.9, -9))
         env.addChildNode(part(box(1.2, 0.25, 20.2), a.wall.blended(0.2), -10, 2.9, 0))
         env.addChildNode(part(box(1.2, 0.25, 20.2), a.wall.blended(0.2), 10, 2.9, 0))
+        let cap = wc.blended(0.2)
+        let dark = UIColor(white: 0.04, alpha: 1)
+        env.addChildNode(part(box(70, 0.2, 60), dark, 0, -1.6, -8))
+        env.addChildNode(part(box(18.4, 1.2, 16.4), wc, 0, -1.0, 0))
+        for x in [Float(-9.4), 9.4] {
+            for z in [Float(-8.4), -3, 2.5, 7.8] {
+                env.addChildNode(part(box(1.3, 3.8, 1.3), wc, x, 1.9, z))
+                env.addChildNode(part(box(1.6, 0.35, 1.6), cap, x, 3.95, z))
+                env.addChildNode(part(box(1.6, 0.4, 1.6), cap, x, 0.2, z))
+            }
+        }
+        for x in [Float(-6.75), 6.75] {
+            for y in [Float(0.7), 1.5, 2.3] {
+                env.addChildNode(part(box(7.5, 0.08, 0.1), dark, x, y, -8.47))
+            }
+        }
+        for i in -4...4 {
+            let x = Float(i) * 4.5
+            let h: Float = i % 2 == 0 ? 8 : 5.5
+            env.addChildNode(part(box(1.6, CGFloat(h), 1.6), wc, x, h / 2 - 1.5, -15))
+            env.addChildNode(part(box(2.4, CGFloat(h + 3), 2.4), wc, x + 2.2, h / 2 - 1.5, -22))
+        }
         decorate(env, a)
         root.addChildNode(env.flattenedClone())
 

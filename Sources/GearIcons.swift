@@ -114,7 +114,8 @@ func gearIconName(uid: String?, slot: Int, tier: Int, element: Int) -> String {
     switch slot {
     case 0: return "gear_weapon_\(["plain","fire","ice","bolt"][min(max(element,0),3)])_\(t)"
     case 1: return "gear_armor_\(t)"
-    default: return "gear_charm_\(t)"
+    case 2: return "gear_charm_\(t)"
+    default: return gearPartIconName(part: ["head", "arms", "legs", "feet"][min(max(slot - 3, 0), 3)], tier: t)
     }
 }
 

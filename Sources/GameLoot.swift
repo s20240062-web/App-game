@@ -128,7 +128,7 @@ extension Game {
         let g = Gear.make(slot, tier: areaIdx, rarity: Gear.rollRarity(Gear.shifted(w, level: level)), element: el)
         pro.addGear(g)
         runGear.append(g)
-        feedAdd("\(g.slot.icon) \(g.name)【\(g.rarityName)】入手！", g.color)
+        feedAdd("［\(g.slot.name)］\(g.name)【\(g.rarityName)】入手！", g.color)
         popup("装備入手！", player.simdPosition, g.uiColor, 1.3)
         if g.rarity >= 4 {
             showBanner("★ \(g.rarityName) ★", g.name)

@@ -324,8 +324,8 @@ struct FeedItem: Identifiable {
         cam.vignettingPower = 1.2
         cam.wantsExposureAdaptation = false
         camera.camera = cam
-        camera.simdEulerAngles = SIMD3<Float>(-0.95, 0, 0)
-        camera.simdPosition = SIMD3<Float>(0, 14.5, 16)
+        camera.simdEulerAngles = SIMD3<Float>(-0.72, 0, 0)
+        camera.simdPosition = SIMD3<Float>(0, 10.5, 15)
         scene.rootNode.addChildNode(camera)
         job = Job(rawValue: pro.job) ?? .sword
         CADisplayLink(target: self, selector: #selector(tick)).add(to: .main, forMode: .common)
@@ -464,7 +464,7 @@ struct FeedItem: Identifiable {
         n.addChildNode(ln)
         scene.rootNode.addChildNode(n)
         player = n
-        camera.simdPosition = SIMD3<Float>(0, 14.5, pos.z * 0.5 + 10.4)
+        camera.simdPosition = SIMD3<Float>(pos.x * 0.45, 10.5, pos.z * 0.6 + 12)
     }
 
     func openPortal() {
@@ -766,6 +766,7 @@ struct FeedItem: Identifiable {
         var mv = SIMD3<Float>(Float(stick.width), 0, Float(stick.height)) / 60
         let len = simd_length(mv)
         if len > 1 { mv = mv / len }
+        if len < 0.01 { mv = .zero }
         let spd: Float = 6.2 * (1 + stats[.speed] / 100)
         if rollT > 0 {
             rollT -= dt
@@ -783,7 +784,7 @@ struct FeedItem: Identifiable {
         if let b = playerBody {
             if len > 0.05 || rollT > 0 { b.simdPosition.y = abs(sin(time * 13)) * 0.12 } else { b.simdPosition.y = sin(time * 2) * 0.03 }
         }
-        var target = SIMD3<Float>(p.x * 0.3, 14.5, p.z * 0.5 + 10.4)
+        var target = SIMD3<Float>(p.x * 0.45, 10.5, p.z * 0.6 + 12)
         if shake > 0 {
             target.x += Float.random(in: -1...1) * shake * 0.6
             target.z += Float.random(in: -1...1) * shake * 0.6
@@ -1230,23 +1231,53 @@ struct FeedItem: Identifiable {
     // MARK: 演出（基本）
 
     func popup(_ text: String, _ at: SIMD3<Float>, _ color: UIColor, _ size: Float = 1) {
-        let t = SCNText(string: text, extrusionDepth: 0)
-        t.font = UIFont.boldSystemFont(ofSize: 10)
-        t.flatness = 0.3
-        let n = SCNNode(geometry: t)
-        t.firstMaterial?.diffuse.contents = color
-        t.firstMaterial?.lightingModel = .constant
-        t.firstMaterial?.readsFromDepthBuffer = false
-        let (mn, mx) = n.boundingBox
-        n.pivot = SCNMatrix4MakeTranslation((mx.x + mn.x) / 2, (mx.y + mn.y) / 2, 0)
-        n.simdPosition = SIMD3<Float>(at.x + Float.random(in: -0.5...0.5), 2.3, at.z + 0.5)
-        let target = 0.075 * size
-        n.simdScale = SIMD3<Float>(repeating: target * 0.3)
-        n.simdEulerAngles.x = -0.95
+        let crit = color == UIColor.systemYellow && text.hasSuffix("!")
+        let img = damageImage(text, color, crit)
+        let k: CGFloat = 0.0125 * CGFloat(size)
+        let g = SCNPlane(width: img.size.width * k, height: img.size.height * k)
+        let m = g.firstMaterial!
+        m.diffuse.contents = img
+        m.lightingModel = .constant
+        m.isDoubleSided = true
+        m.readsFromDepthBuffer = false
+        m.writesToDepthBuffer = false
+        let n = SCNNode(geometry: g)
+        n.constraints = [SCNBillboardConstraint()]
+        n.castsShadow = false
         n.renderingOrder = 100
+        n.simdPosition = SIMD3<Float>(at.x + Float.random(in: -0.5...0.5), 2.3, at.z)
+        n.scale = SCNVector3(0.3, 0.3, 0.3)
         scene.rootNode.addChildNode(n)
-        n.runAction(.sequence([.scale(to: CGFloat(target * 1.25), duration: 0.08), .scale(to: CGFloat(target), duration: 0.07),
-                               .group([.moveBy(x: 0, y: 1.4, z: 0, duration: 0.7), .fadeOut(duration: 0.7)]), .removeFromParentNode()]))
+        let drift = CGFloat.random(in: -0.4...0.4)
+        n.runAction(.sequence([
+            .scale(to: crit ? 1.7 : 1.35, duration: 0.09),
+            .scale(to: 1.0, duration: 0.12),
+            .wait(duration: crit ? 0.3 : 0.14),
+            .group([.moveBy(x: drift, y: 1.3, z: 0, duration: 0.45), .fadeOut(duration: 0.45), .scale(to: 0.75, duration: 0.45)]),
+            .removeFromParentNode()]))
+    }
+
+    private func damageImage(_ text: String, _ color: UIColor, _ crit: Bool) -> UIImage {
+        let base = UIFont.systemFont(ofSize: 64, weight: .black)
+        let desc = base.fontDescriptor.withSymbolicTraits([.traitBold, .traitItalic]) ?? base.fontDescriptor
+        let font = UIFont(descriptor: desc, size: 64)
+        let str = text as NSString
+        let t = str.size(withAttributes: [.font: font])
+        let size = CGSize(width: ceil(t.width) + 40, height: ceil(t.height) + 24)
+        let o = CGPoint(x: 18, y: 10)
+        return UIGraphicsImageRenderer(size: size).image { r in
+            let c = r.cgContext
+            c.saveGState()
+            c.setShadow(offset: CGSize(width: 4, height: 6), blur: 3, color: UIColor(white: 0, alpha: 0.7).cgColor)
+            c.setLineJoin(.round)
+            str.draw(at: o, withAttributes: [.font: font, .strokeColor: UIColor(white: 0.05, alpha: 1), .strokeWidth: 22])
+            c.restoreGState()
+            str.draw(at: o, withAttributes: [.font: font, .foregroundColor: crit ? UIColor(red: 1, green: 0.45, blue: 0.05, alpha: 1) : color])
+            c.saveGState()
+            c.clip(to: CGRect(x: 0, y: 0, width: size.width, height: size.height * 0.5))
+            str.draw(at: o, withAttributes: [.font: font, .foregroundColor: crit ? UIColor(red: 1, green: 0.95, blue: 0.3, alpha: 1) : UIColor(white: 1, alpha: 0.4)])
+            c.restoreGState()
+        }
     }
 
     func spark(_ at: SIMD3<Float>, _ color: UIColor, _ n: Int, _ size: CGFloat, _ speed: CGFloat) {
