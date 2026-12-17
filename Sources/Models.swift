@@ -115,6 +115,7 @@ func hero(_ job: Job) -> SCNNode {
 // MARK: - 敵モデル
 
 func foeModel(_ k: Kind, _ tint: UIColor) -> SCNNode {
+    if k.isNew { return foeModel2(k, tint) }
     let n = SCNNode()
     let body = SCNNode()
     body.name = "body"
@@ -243,6 +244,8 @@ func foeModel(_ k: Kind, _ tint: UIColor) -> SCNNode {
         fire.addParticleSystem(flameSystem(lava))
         body.addChildNode(fire)
         n.simdScale = SIMD3<Float>(repeating: 1.4)
+    default:
+        break
     }
     return n
 }
@@ -384,8 +387,8 @@ extension Game {
     }
 
     func decorate(_ env: SCNNode, _ a: Area) {
-        switch a.element {
-        case .plain:
+        switch areaIdx {
+        case 0:
             let wood = UIColor(red: 0.35, green: 0.22, blue: 0.12, alpha: 1)
             for z: Float in [-6, 0, 6] {
                 for s: Float in [-9.3, 9.3] {
@@ -399,7 +402,9 @@ extension Game {
                 rock.simdScale = SIMD3<Float>(1, 0.6, 1)
                 env.addChildNode(rock)
             }
-        case .ice:
+            env.addChildNode(part(box(0.2, 0.08, 14), UIColor(white: 0.2, alpha: 1), -3.5, 0.04, 0))
+            env.addChildNode(part(box(0.2, 0.08, 14), UIColor(white: 0.2, alpha: 1), 3.5, 0.04, 0))
+        case 1:
             for _ in 0..<9 {
                 let side: Float = Bool.random() ? -1 : 1
                 let x = side * Float.random(in: 8.0...9.3), z = Float.random(in: -8...8)
@@ -414,7 +419,7 @@ extension Game {
             for _ in 0..<8 {
                 env.addChildNode(part(box(CGFloat.random(in: 0.6...1.6), 0.06, CGFloat.random(in: 0.6...1.6)), UIColor(white: 0.92, alpha: 1), Float.random(in: -8...8), 0.02, Float.random(in: -7...7)))
             }
-        case .fire:
+        case 2:
             let lava = UIColor(red: 1, green: 0.4, blue: 0.08, alpha: 1)
             env.addChildNode(glow(box(1.4, 0.05, 15), lava, -8.2, 0.03, 0))
             env.addChildNode(glow(box(1.4, 0.05, 15), lava, 8.2, 0.03, 0))
@@ -423,7 +428,89 @@ extension Game {
                 let h = CGFloat.random(in: 1.0...2.6)
                 env.addChildNode(part(cone(0, 0.3, h), UIColor(white: 0.05, alpha: 1), side * Float.random(in: 7.5...9.2), Float(h) / 2, Float.random(in: -8...8)))
             }
-        default: break
+        case 3:
+            // 毒沼：苔の塚、枯れ木、光る毒キノコ、毒だまり
+            for _ in 0..<10 {
+                let m = part(ball(CGFloat.random(in: 0.4...0.9)), UIColor(red: 0.2, green: 0.35, blue: 0.15, alpha: 1), Float.random(in: -9...9), 0.1, Float.random(in: -8...8))
+                m.simdScale = SIMD3<Float>(1, 0.4, 1)
+                env.addChildNode(m)
+            }
+            for _ in 0..<6 {
+                let side: Float = Bool.random() ? -1 : 1
+                let x = side * Float.random(in: 8.2...9.4), z = Float.random(in: -8...8)
+                env.addChildNode(part(cone(0.08, 0.25, 3.2), UIColor(red: 0.25, green: 0.18, blue: 0.1, alpha: 1), x, 1.6, z))
+                let br = part(box(1.2, 0.1, 0.1), UIColor(red: 0.25, green: 0.18, blue: 0.1, alpha: 1), x - side * 0.5, 2.4, z)
+                br.simdEulerAngles.z = side * 0.5
+                env.addChildNode(br)
+            }
+            for _ in 0..<9 {
+                let x = Float.random(in: -9...9), z = Float.random(in: -8...8)
+                env.addChildNode(part(cyl(0.05, 0.4), UIColor(white: 0.8, alpha: 1), x, 0.2, z))
+                env.addChildNode(glow(ball(0.22), UIColor(red: 0.5, green: 1, blue: 0.3, alpha: 1), x, 0.45, z))
+            }
+            for _ in 0..<5 {
+                env.addChildNode(glow(box(CGFloat.random(in: 1...2.4), 0.03, CGFloat.random(in: 1...2.4)), UIColor(red: 0.3, green: 0.6, blue: 0.2, alpha: 1), Float.random(in: -7...7), 0.02, Float.random(in: -6...6)))
+            }
+        case 4:
+            // 雷鳴の塔：石柱、避雷針、床の魔法陣
+            for z: Float in [-6, -1.5, 3, 7] {
+                for s: Float in [-9.2, 9.2] {
+                    env.addChildNode(part(box(0.9, 3.4, 0.9), UIColor(red: 0.25, green: 0.25, blue: 0.4, alpha: 1), s, 1.7, z))
+                    env.addChildNode(glow(box(0.5, 0.15, 0.5), UIColor.yellow, s, 3.5, z))
+                }
+            }
+            for k in 0..<3 {
+                let x = Float(k) * 5 - 5
+                env.addChildNode(part(box(0.06, 6, 0.06), UIColor(white: 0.7, alpha: 1), x, 3, -8.3))
+                env.addChildNode(glow(ball(0.15), UIColor.yellow, x, 6.1, -8.3))
+            }
+            env.addChildNode(glow(SCNTorus(ringRadius: 5.5, pipeRadius: 0.04), UIColor.yellow, 0, 0.03, 0))
+            env.addChildNode(glow(SCNTorus(ringRadius: 3.8, pipeRadius: 0.03), UIColor.yellow, 0, 0.03, 0))
+            for i in 0..<8 {
+                let t = Float(i) / 8 * 2 * Float.pi
+                env.addChildNode(glow(box(0.35, 0.03, 0.35), UIColor.yellow, sin(t) * 4.6, 0.03, cos(t) * 4.6))
+            }
+        case 5:
+            // 亡者の墓所：棺、墓石、ドクロ、青白い蝋燭
+            for z: Float in [-6, -2, 2, 6] {
+                for s: Float in [-8.6, 8.6] {
+                    let c = part(box(1.0, 0.6, 2.2), UIColor(red: 0.2, green: 0.16, blue: 0.13, alpha: 1), s, 0.3, z)
+                    c.simdEulerAngles.y = Float.random(in: -0.15...0.15)
+                    env.addChildNode(c)
+                }
+            }
+            for _ in 0..<8 {
+                let g = part(box(0.6, 1.0, 0.2), UIColor(white: 0.35, alpha: 1), Float.random(in: -7...7), 0.5, Float.random(in: -7...6))
+                g.simdEulerAngles.z = Float.random(in: -0.2...0.2)
+                env.addChildNode(g)
+            }
+            for _ in 0..<8 {
+                let x = Float.random(in: -8...8), z = Float.random(in: -7...7)
+                env.addChildNode(part(ball(0.18), UIColor(red: 0.9, green: 0.88, blue: 0.8, alpha: 1), x, 0.15, z))
+                env.addChildNode(part(ball(0.18), UIColor(red: 0.9, green: 0.88, blue: 0.8, alpha: 1), x + 0.25, 0.15, z + 0.1))
+            }
+            for _ in 0..<8 {
+                let x = Float.random(in: -8.5...8.5), z = Float.random(in: -7.5...7.5)
+                env.addChildNode(part(cyl(0.06, 0.4), UIColor(white: 0.85, alpha: 1), x, 0.2, z))
+                env.addChildNode(glow(cone(0, 0.06, 0.18), UIColor(red: 0.4, green: 0.95, blue: 0.9, alpha: 1), x, 0.5, z))
+            }
+        default:
+            // 虚空：浮遊水晶、裂け目、光球
+            for _ in 0..<10 {
+                let h = CGFloat.random(in: 0.8...2.2)
+                let c = cone(0, 0.3, h)
+                c.firstMaterial?.transparency = 0.8
+                let n = glow(c, UIColor(red: 0.7, green: 0.3, blue: 1, alpha: 1), Float.random(in: -9...9), Float.random(in: 1.5...4), Float.random(in: -9...8))
+                n.simdEulerAngles.x = Float.pi
+                env.addChildNode(n)
+            }
+            for _ in 0..<5 {
+                let l = glow(box(0.08, 0.03, CGFloat.random(in: 2...5)), UIColor(red: 0.8, green: 0.4, blue: 1, alpha: 1), Float.random(in: -8...8), 0.03, Float.random(in: -7...6))
+                l.simdEulerAngles.y = Float.random(in: 0...3.14)
+                env.addChildNode(l)
+            }
+            env.addChildNode(glow(SCNTorus(ringRadius: 6, pipeRadius: 0.05), UIColor(red: 0.7, green: 0.3, blue: 1, alpha: 1), 0, 0.03, 0))
+            env.addChildNode(glow(SCNTorus(ringRadius: 3.2, pipeRadius: 0.04), UIColor(red: 0.7, green: 0.3, blue: 1, alpha: 1), 0, 0.03, 0))
         }
     }
 
