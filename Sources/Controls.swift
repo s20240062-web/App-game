@@ -92,13 +92,9 @@ struct PotionPad: View {
     let count: Int
     var body: some View {
         ZStack {
-            Circle().fill(ink.opacity(0.75))
-            Circle().stroke(Color.green, lineWidth: 2)
-            VStack(spacing: 0) {
-                IconImage("potion", size * 0.46)
-                Text(verbatim: "×\(count)").font(.system(size: max(9, size * 0.2), weight: .bold))
-            }
-        }.frame(width: size, height: size)
+            controlUIImageView(.potion).resizable()
+            Text(verbatim: "\(count)").font(.system(size: max(9, size * 0.2), weight: .black)).offset(x: size * 0.265, y: size * 0.265)
+        }.frame(width: size, height: size).saturation(count > 0 ? 1 : 0).opacity(count > 0 ? 1 : 0.45)
     }
 }
 
@@ -135,21 +131,12 @@ struct StickControl: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             Color.clear.contentShape(Rectangle())
-            if let v = drag {
-                let o = origin(v)
-                let k = knob(v)
-                Circle().fill(Color.black.opacity(0.35))
-                    .overlay(Circle().stroke(gold.opacity(0.9), lineWidth: 2))
-                    .frame(width: d, height: d).position(o)
-                Circle().fill(Color.white.opacity(0.7))
-                    .frame(width: d * 0.42, height: d * 0.42)
-                    .position(x: o.x + k.width, y: o.y + k.height)
-            } else {
-                Circle().stroke(Color.white.opacity(0.28), lineWidth: 2)
-                    .frame(width: d * 0.8, height: d * 0.8).position(x: zone / 2, y: zone / 2)
-                Circle().fill(Color.white.opacity(0.12))
-                    .frame(width: d * 0.34, height: d * 0.34).position(x: zone / 2, y: zone / 2)
-            }
+            let o = drag.map { origin($0) } ?? CGPoint(x: zone / 2, y: zone / 2)
+            let k = drag.map { knob($0) } ?? .zero
+            controlUIImageView(.joystickBase).resizable().frame(width: d, height: d)
+                .opacity(drag == nil ? 0.7 : 1).position(o)
+            controlUIImageView(.joystickKnob).resizable().frame(width: d * 0.46, height: d * 0.46)
+                .position(x: o.x + k.width, y: o.y + k.height)
         }
         .frame(width: zone, height: zone)
         .opacity(opacity)
@@ -174,6 +161,7 @@ struct PlayControls: View {
 
                 let po = L.item(.potion)
                 TouchPad(down: { game.usePotion() }) { PotionPad(size: CtlID.potion.baseSize * CGFloat(po.scale), count: game.pro.potions) }
+                    .allowsHitTesting(game.pro.potions > 0)
                     .opacity(po.opacity)
                     .position(x: po.x * W, y: po.y * H)
 
@@ -183,20 +171,20 @@ struct PlayControls: View {
                     .position(x: sk.x * W, y: sk.y * H)
 
                 let rl = L.item(.roll)
-                TouchPad(down: { game.roll() }) { Pad(title: "回避", size: CtlID.roll.baseSize * CGFloat(rl.scale), frac: game.cdRoll) }
+                TouchPad(down: { game.roll() }) { Pad(title: "回避", size: CtlID.roll.baseSize * CGFloat(rl.scale), frac: game.cdRoll, art: .dodge) }
                     .opacity(rl.opacity)
                     .position(x: rl.x * W, y: rl.y * H)
 
                 let ar = L.item(.art)
                 TouchPad(down: { game.useArt() }) {
-                    Pad(title: game.stats.element.art, size: CtlID.art.baseSize * CGFloat(ar.scale), frac: game.cdArt, tint: game.stats.element.ui)
+                    Pad(title: game.stats.element.art, size: CtlID.art.baseSize * CGFloat(ar.scale), frac: game.cdArt, tint: game.stats.element.ui, art: .element)
                 }
                 .opacity(ar.opacity)
                 .position(x: ar.x * W, y: ar.y * H)
 
                 let at = L.item(.attack)
                 TouchPad(down: { game.attacking = true }, up: { game.attacking = false }) {
-                    Pad(title: "攻撃", size: CtlID.attack.baseSize * CGFloat(at.scale))
+                    Pad(title: "攻撃", size: CtlID.attack.baseSize * CGFloat(at.scale), art: .attack)
                 }
                 .opacity(at.opacity)
                 .position(x: at.x * W, y: at.y * H)
@@ -276,13 +264,13 @@ struct ControlEditorView: View {
         case .potion:
             PotionPad(size: d, count: game.pro.potions)
         case .attack:
-            Pad(title: "攻撃", size: d)
+            Pad(title: "攻撃", size: d, art: .attack)
         case .roll:
-            Pad(title: "回避", size: d)
+            Pad(title: "回避", size: d, art: .dodge)
         case .skill:
             Pad(title: job.skill, size: d)
         case .art:
-            Pad(title: elem.art, size: d, tint: elem.ui)
+            Pad(title: elem.art, size: d, tint: elem.ui, art: .element)
         }
     }
 

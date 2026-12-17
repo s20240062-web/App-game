@@ -72,11 +72,14 @@ struct RootView: View {
     @StateObject var game = Game()
     @StateObject var net = Net()
     @Environment(\.scenePhase) var scenePhase
+    @State private var titled = true
 
     var body: some View {
         ZStack {
             ink.ignoresSafeArea()
-            if game.phase == .hub { HubView(game: game, net: net) } else { PlayView(game: game, net: net) }
+            if titled {
+                TitleView(job: Job(rawValue: game.pro.job) ?? .sword, look: game.pro.look()) { titled = false }
+            } else if game.phase == .hub { HubView(game: game, net: net) } else { PlayView(game: game, net: net) }
         }
         .onAppear { game.attach(net) }
         .onChange(of: scenePhase) { _, s in if s != .active { game.pro.save() } }
@@ -94,19 +97,27 @@ struct Pad: View {
     let size: CGFloat
     var frac: Float = 0
     var tint: Color = gold
+    var art: ControlUIAsset = .skill
+    @Environment(\.padDown) var down
     var body: some View {
         ZStack {
-            Circle().fill(ink.opacity(0.75))
-            Circle().stroke(tint, lineWidth: 2)
+            controlUIImageView(art == .attack && down ? .attackPressed : art).resizable()
             if frac > 0 {
-                Circle().trim(from: 0, to: CGFloat(frac))
-                    .stroke(Color.white.opacity(0.55), lineWidth: 6)
-                    .rotationEffect(.degrees(-90)).padding(3)
+                Circle().trim(from: 0, to: CGFloat(frac)).fill(Color.black.opacity(0.62))
+                    .rotationEffect(.degrees(-90)).padding(size * 0.08)
             }
-            RText(title).font(.system(size: max(9, size * 0.17), weight: .bold))
-                .foregroundStyle(frac > 0 ? Color.gray : Color.white)
-                .multilineTextAlignment(.center).minimumScaleFactor(0.6).padding(4)
+            Circle().stroke(tint.opacity(0.7), lineWidth: 1.5).padding(size * 0.14)
+            RText(title).font(.system(size: max(9, size * 0.13), weight: .black)).shadow(color: .black, radius: 1, x: 1, y: 1)
+                .lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 6).offset(y: size * 0.27)
         }.frame(width: size, height: size)
+    }
+}
+
+private struct PadDownKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var padDown: Bool {
+        get { self[PadDownKey.self] }
+        set { self[PadDownKey.self] = newValue }
     }
 }
 
@@ -117,7 +128,7 @@ struct TouchPad<Label: View>: View {
     @GestureState private var pressed = false
 
     var body: some View {
-        label()
+        label().environment(\.padDown, pressed)
             .scaleEffect(pressed ? 0.88 : 1)
             .brightness(pressed ? 0.25 : 0)
             .padding(5)
@@ -201,14 +212,9 @@ struct PlayView: View {
 
     var topLeft: some View {
         VStack(alignment: .leading, spacing: 3) {
-            ZStack(alignment: .leading) {
-                Rectangle().fill(Color.white.opacity(0.15))
-                Rectangle().fill(gold).frame(width: 220 * CGFloat(max(0, min(1, game.hp / max(1, game.maxHP)))))
-                if game.shield > 0 {
-                    Rectangle().fill(Color.cyan.opacity(0.7)).frame(width: 220 * CGFloat(max(0, min(1, game.shield / max(1, game.maxHP))))).frame(height: 4).offset(y: -5)
-                }
-                RText("HP \(Int(game.hp)) / \(Int(game.maxHP))").font(.system(size: 9, weight: .bold)).padding(.leading, 4)
-            }.frame(width: 220, height: 14).animation(.easeOut(duration: 0.2), value: game.hp)
+            FrameBar(asset: .player, width: 270, frac: CGFloat(game.hp / max(1, game.maxHP)),
+                     color: game.hp < game.maxHP * 0.3 ? .red : Color(red: 0.2, green: 0.75, blue: 0.3),
+                     shield: CGFloat(game.shield / max(1, game.maxHP)), text: "\(Int(game.hp)) / \(Int(game.maxHP))")
             ZStack(alignment: .leading) {
                 Rectangle().fill(Color.white.opacity(0.12))
                 Rectangle().fill(Color.cyan.opacity(0.8)).frame(width: 220 * CGFloat(max(0, min(1, Double(game.pro.xp) / Double(max(1, game.pro.xpNeed))))))
@@ -230,7 +236,10 @@ struct PlayView: View {
             HStack {
                 if !game.pvp {
                     Button { editCtl = true; game.holdUI = true } label: {
-                        RText("操作設定").font(.callout.bold()).padding(6).background(ink.opacity(0.7), in: Capsule())
+                        VStack(spacing: 0) {
+                            controlUIImageView(.pause).resizable().frame(width: 38, height: 38)
+                            Text("操作設定").font(.system(size: 9, weight: .bold))
+                        }
                     }.foregroundStyle(.white).buttonStyle(PressStyle())
                 }
                 if game.pvp {
@@ -262,17 +271,15 @@ struct PlayView: View {
     }
 
     var bossBar: some View {
-        VStack(spacing: 3) {
-            HStack(spacing: 6) {
-                RText("\(game.bossName)　Lv\(game.bossLevel)").font(.caption.bold())
+        VStack(spacing: 1) {
+            HStack(spacing: 8) {
+                RText(game.bossName).font(.system(size: 18, weight: .black, design: .serif)).foregroundStyle(gold)
+                RText("Lv\(game.bossLevel)").font(.caption.bold())
                 RText("弱点 \(game.bossWeak.name)").font(.caption2.bold())
-                    .padding(.horizontal, 6).background(game.bossWeak.ui.opacity(0.35), in: Capsule())
-            }
-            ZStack(alignment: .leading) {
-                Rectangle().fill(Color.white.opacity(0.15))
-                Rectangle().fill(Color.red).frame(width: 340 * CGFloat(max(0, min(1, game.bossFrac))))
-                RText("\(Int(game.bossNow)) / \(Int(game.bossMax))").font(.system(size: 9, weight: .bold)).frame(maxWidth: .infinity)
-            }.frame(width: 340, height: 14).animation(.easeOut(duration: 0.2), value: game.bossFrac)
+                    .padding(.horizontal, 6).background(game.bossWeak.ui.opacity(0.45), in: Capsule())
+            }.shadow(color: .black, radius: 2)
+            FrameBar(asset: .boss, width: 480, frac: CGFloat(game.bossFrac), color: Color(red: 0.85, green: 0.1, blue: 0.15),
+                     text: "\(Int(game.bossNow)) / \(Int(game.bossMax))  \(Int((game.bossFrac * 100).rounded(.up)))%")
         }.frame(maxWidth: .infinity)
     }
 
@@ -1145,5 +1152,77 @@ struct SoundToggle: View {
             Text(verbatim: muted ? "音 OFF" : "音 ON").font(.caption.bold()).padding(.horizontal, 8).padding(.vertical, 3)
                 .overlay(RoundedRectangle(cornerRadius: 5).stroke(gold, lineWidth: 1))
         }.foregroundStyle(gold)
+    }
+}
+
+// MARK: - 装飾フレームの体力バー（減った分は白く残ってから縮む）
+
+struct FrameBar: View {
+    let asset: HPBarAsset
+    let width: CGFloat
+    let frac: CGFloat
+    let color: Color
+    var shield: CGFloat = 0
+    let text: String
+    @State private var ghost: CGFloat = 1
+
+    private func clamp(_ v: CGFloat) -> CGFloat { max(0, min(1, v)) }
+
+    var body: some View {
+        let k = width / asset.imageSize.width
+        let g = asset.groove
+        let w = g.width * k, h = g.height * k
+        ZStack(alignment: .topLeading) {
+            ZStack(alignment: .leading) {
+                Color.black.opacity(0.75)
+                Color.white.frame(width: w * clamp(ghost))
+                LinearGradient(colors: [color.opacity(0.75), color, color.opacity(0.55)], startPoint: .top, endPoint: .bottom)
+                    .frame(width: w * clamp(frac)).animation(.easeOut(duration: 0.12), value: frac)
+                Color.cyan.frame(width: w * clamp(shield), height: h * 0.3).offset(y: -h * 0.35)
+            }.frame(width: w, height: h).offset(x: g.minX * k, y: g.minY * k)
+            hpBarImage(asset).resizable().frame(width: width, height: asset.imageSize.height * k)
+            Text(verbatim: text).font(.system(size: 12, weight: .black)).shadow(color: .black, radius: 1, x: 1, y: 1)
+                .shadow(color: .black, radius: 1).frame(width: w, height: h).offset(x: g.minX * k, y: g.minY * k)
+        }
+        .frame(width: width, height: asset.imageSize.height * k, alignment: .topLeading)
+        .onAppear { ghost = frac }
+        .onChange(of: frac) { _, v in
+            if v < ghost { withAnimation(.easeIn(duration: 0.45).delay(0.35)) { ghost = v } } else { ghost = v }
+        }
+    }
+}
+
+// MARK: - タイトル画面
+
+struct TitleView: View {
+    let job: Job
+    let look: HeroLook
+    let start: () -> Void
+    private let hasSave = UserDefaults.standard.object(forKey: Progress.key) != nil
+    @State private var glow = false
+
+    var body: some View {
+        ZStack {
+            HubSceneView(job: job, look: look).ignoresSafeArea()
+            LinearGradient(colors: [.black.opacity(0.85), .clear, .black.opacity(0.9)], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+            VStack(spacing: 6) {
+                Text(verbatim: "RELIC KEEP").font(.system(size: 56, weight: .black, design: .serif)).kerning(6)
+                    .foregroundStyle(LinearGradient(colors: [.white, .yellow, gold, .orange], startPoint: .top, endPoint: .bottom))
+                    .shadow(color: .black, radius: 0, x: 3, y: 4).shadow(color: gold.opacity(glow ? 0.9 : 0.3), radius: glow ? 22 : 8)
+                Text("遺宝の砦").font(.system(size: 16, weight: .bold, design: .serif)).foregroundStyle(gold)
+                Spacer()
+                Text(hasSave ? "つづきから" : "はじめる").font(.system(size: 22, weight: .black, design: .serif))
+                    .padding(.horizontal, 48).padding(.vertical, 10)
+                    .background(Color.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(gold, lineWidth: 2))
+                Text("画面をタップ").font(.caption).opacity(glow ? 1 : 0.3)
+            }.padding(.vertical, 24).foregroundStyle(.white)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { Sound.shared.play(.button); start() }
+        .onAppear {
+            Sound.shared.bgm(-1)
+            withAnimation(.easeInOut(duration: 1.2).repeatForever()) { glow = true }
+        }
     }
 }
