@@ -488,6 +488,7 @@ struct SortieView: View {
                             RText(a.name).font(.system(size: 22, weight: .black, design: .serif)).foregroundStyle(gold)
                             RText("敵Lv \(lo)〜\(lo + 9)").font(.callout.bold())
                             RText("守護者 \(a.boss.name)").font(.caption.bold()).foregroundStyle(Color(a.glow))
+                            Text(verbatim: "限定ドロップ：\(coreName(area))（所持\(game.pro.coreCount(area))）").font(.caption2.bold()).foregroundStyle(.pink)
                             RText("\(a.element == .plain ? "耐性なし" : "耐性 \(a.element.name)")　\(a.ore.icon)\(a.ore.name)").font(.caption2)
                         }
                     DungeonPreview(area: area).frame(minWidth: 150, maxWidth: .infinity).frame(height: 130)
@@ -544,7 +545,7 @@ struct SortieView: View {
 
 // MARK: - 持ち物
 
-func gearCell(_ g: Gear, selected: Bool, equipped: Bool) -> some View {
+func gearCellBase(_ g: Gear, selected: Bool, equipped: Bool) -> some View {
     ZStack {
         RoundedRectangle(cornerRadius: 8).fill(Color(g.uiColor).opacity(0.14))
         RoundedRectangle(cornerRadius: 8).stroke(selected ? Color.white : Color(g.uiColor), lineWidth: selected ? 2.5 : 1.5)
@@ -564,6 +565,13 @@ func gearCell(_ g: Gear, selected: Bool, equipped: Bool) -> some View {
             }
         }.padding(3)
     }.frame(width: 60, height: 60)
+}
+
+func gearCell(_ g: Gear, selected: Bool, equipped: Bool) -> some View {
+    gearCellBase(g, selected: selected, equipped: equipped).overlay(alignment: .bottomTrailing) {
+        Text(verbatim: g.ivRank).font(.system(size: 11, weight: .black)).foregroundStyle(g.ivValue >= 80 ? Color.yellow : Color.white)
+            .shadow(color: .black, radius: 1).padding(3)
+    }
 }
 
 func setText(_ t: Int, _ n: Int) -> String {
@@ -803,20 +811,21 @@ struct ShopView: View {
                         .font(.caption).disabled(game.pro.gold < g.buyPrice)
                 }.card()
             }
-            head("素材の購入（売値の3倍）")
-            ForEach(Mat.allCases, id: \.self) { m in
-                HStack {
-                    RText("\(m.icon) \(m.name)（所持 \(game.pro.count(m))）").font(.caption)
-                    Spacer()
-                    RButton("×1 🪙\(m.value * 3)") { game.pro.buyMat(m, 1) }.disabled(game.pro.gold < m.value * 3)
-                    Button("×10") { game.pro.buyMat(m, 10) }.disabled(game.pro.gold < m.value * 30)
-                }.buttonStyle(.bordered).font(.caption2)
-            }
+            Text("素材は商人では買えません。ダンジョンで集めましょう").font(.caption).foregroundStyle(.secondary)
         }
     }
 
     var sellMats: some View {
         VStack(alignment: .leading, spacing: 4) {
+            ForEach([1, 2], id: \.self) { q in
+                ForEach(Mat.allCases.filter { game.pro.count($0, grade: q) > 0 }, id: \.self) { m in
+                    HStack {
+                        RText("\(m.icon) \(gradeName(q))\(m.name) ×\(game.pro.count(m, grade: q))　（1個 🪙\(m.value * (q == 2 ? 8 : 3))）").font(.caption).foregroundStyle(gradeColor(q))
+                        Spacer()
+                        Button("×1") { game.pro.sellMat(m, grade: q) }.buttonStyle(.bordered)
+                    }
+                }
+            }
             ForEach(Mat.allCases, id: \.self) { m in
                 let n = game.pro.count(m)
                 HStack {
@@ -1110,6 +1119,7 @@ struct GearShowcase: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: g.name + (g.plus > 0 ? " +\(g.plus)" : "")).font(.system(size: 17, weight: .black, design: .serif)).foregroundStyle(g.color)
                 Text(verbatim: "\(g.rarityName)　\(g.slot.name)").font(.caption.bold())
+                Text(verbatim: g.ivText).font(.caption.bold()).foregroundStyle(g.ivValue >= 80 ? Color.yellow : Color.white)
                 if g.uid != nil { Text(verbatim: "ダンジョン限定").font(.caption2.bold()).foregroundStyle(.pink) }
             }
         }
@@ -1238,6 +1248,8 @@ struct AnvilView: View {
     @State private var tier = 0
     @State private var element = 0
     @State private var fine = false
+    @State private var grade = 0
+    @State private var useCore = false
     @State private var placed: Set<Int> = []
     @State private var swing = false
     @State private var forging = false
@@ -1248,7 +1260,7 @@ struct AnvilView: View {
 
     var body: some View {
         let r = recipe
-        let ready = placed.count == r.mats.count && game.pro.canPay(r)
+        let ready = placed.count == r.mats.count && game.pro.canCraft(r, tier: min(tier, game.pro.tierMax), grade: grade, core: useCore)
         return ZStack {
             HStack(alignment: .top, spacing: 8) {
                 ScrollView {
@@ -1266,6 +1278,12 @@ struct AnvilView: View {
                         }
                         Toggle("上質", isOn: $fine).toggleStyle(.button).font(.caption)
                     }
+                    HStack {
+                        Picker("", selection: $grade) { ForEach(0..<3, id: \.self) { q in Text(verbatim: ["標準素材", "上質素材", "極上素材"][q]).tag(q) } }.pickerStyle(.segmented)
+                        Toggle("王核×\(game.pro.coreCount(min(tier, game.pro.tierMax)))", isOn: $useCore).toggleStyle(.button).font(.caption).tint(.pink)
+                    }
+                    Text(verbatim: useCore ? "\(coreName(min(tier, game.pro.tierMax)))：伝説級確定・性能1.2倍・個体値70以上" : ["個体値0〜100", "レア度+1・個体値30以上", "レア度+2・個体値60以上"][grade])
+                        .font(.caption2.bold()).foregroundStyle(useCore ? Color.pink : gradeColor(grade))
                     bench(r)
                     HStack {
                         RText("🪙 \(r.gold)（所持 \(game.pro.gold)）").font(.caption.bold())
@@ -1295,13 +1313,14 @@ struct AnvilView: View {
         .onChange(of: tier) { _, _ in placed = [] }
         .onChange(of: element) { _, _ in placed = [] }
         .onChange(of: fine) { _, _ in placed = [] }
+        .onChange(of: grade) { _, _ in placed = [] }
     }
 
     private func recipeRow(_ s: Slot) -> some View {
         let t = min(tier, game.pro.tierMax)
         let e = s == .weapon ? (Element(rawValue: element) ?? .plain) : .plain
         let r = Progress.recipe(s, t, e, fine: fine)
-        let ok = game.pro.canPay(r)
+        let ok = game.pro.canCraft(r, tier: t, grade: grade, core: useCore)
         return Button { sl = s; placed = [] } label: {
             HStack(spacing: 6) {
                 GearIconImage(gearIconName(uid: nil, slot: s.rawValue, tier: t, element: e.rawValue), 34)
@@ -1319,7 +1338,7 @@ struct AnvilView: View {
             HStack(spacing: 8) {
                 ForEach(r.mats.indices, id: \.self) { i in
                     let m = r.mats[i]
-                    let have = game.pro.count(m.0)
+                    let have = game.pro.count(m.0, grade: grade)
                     VStack(spacing: 2) {
                         IconImage(matIcon(m.0), 40).saturation(placed.contains(i) ? 1 : 0).opacity(placed.contains(i) ? 1 : 0.35)
                         Text(verbatim: m.0.name).font(.system(size: 9)).lineLimit(1)
@@ -1342,11 +1361,11 @@ struct AnvilView: View {
     private func tray(_ r: Recipe) -> some View {
         ScrollView(.horizontal) {
             HStack(spacing: 6) {
-                ForEach(Mat.allCases.filter { game.pro.count($0) > 0 }, id: \.self) { m in
+                ForEach(Mat.allCases.filter { game.pro.count($0, grade: grade) > 0 }, id: \.self) { m in
                     let need = r.mats.contains { $0.0 == m }
                     VStack(spacing: 1) {
                         IconImage(matIcon(m), 34)
-                        Text(verbatim: "×\(game.pro.count(m))").font(.caption2.bold())
+                        Text(verbatim: "×\(game.pro.count(m, grade: grade))").foregroundStyle(gradeColor(grade)).font(.caption2.bold())
                     }
                     .card(need ? gold.opacity(0.3) : Color.white.opacity(0.05))
                     .opacity(need ? 1 : 0.45)
@@ -1359,7 +1378,7 @@ struct AnvilView: View {
 
     private func place(_ id: String) -> Bool {
         let r = recipe
-        guard !forging, let i = r.mats.firstIndex(where: { "\($0.0)" == id }), game.pro.count(r.mats[i].0) >= r.mats[i].1 else { return false }
+        guard !forging, let i = r.mats.firstIndex(where: { "\($0.0)" == id }), game.pro.count(r.mats[i].0, grade: grade) >= r.mats[i].1 else { return false }
         placed.insert(i)
         Sound.shared.play(.button)
         return true
@@ -1376,7 +1395,7 @@ struct AnvilView: View {
                 withAnimation(.easeOut(duration: 0.22)) { swing = false }
                 try? await Task.sleep(nanoseconds: 250_000_000)
             }
-            let g = game.pro.craft(sl, min(tier, game.pro.tierMax), el, fine: fine)
+            let g = game.pro.craft(sl, min(tier, game.pro.tierMax), el, fine: fine, grade: grade, core: useCore)
             forging = false
             placed = []
             if g != nil { Sound.shared.play(.level) }

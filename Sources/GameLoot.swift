@@ -117,19 +117,28 @@ extension Game {
 
     func give(_ m: Mat, _ n: Int) {
         guard n > 0 else { return }
-        pro.add(m, n)
+        var got = [0, 0, 0]
+        for _ in 0..<n {
+            let x = Float.random(in: 0..<1)
+            let top = min(0.15, 0.03 + Float(depth) * 0.01), mid = min(0.4, 0.15 + Float(depth) * 0.03)
+            got[x < top ? 2 : x < top + mid ? 1 : 0] += 1
+        }
+        for q in 0...2 where got[q] > 0 {
+            pro.add(m, got[q], grade: q)
+            showGot(icon: matIcon(m), name: gradeName(q) + m.name, sub: q == 0 ? "素材" : "\(gradeName(q))素材", color: gradeColor(q), n: got[q], rare: q == 2)
+        }
         runMats[m, default: 0] += n
-        showGot(icon: matIcon(m), name: m.name, sub: "素材", color: .white, n: n, rare: false)
         feedAdd("\(m.icon) \(m.name) ×\(n)")
     }
 
     func dropGear(_ w: [Float], level: Int = 0) {
         let slot = Slot.allCases[Int.random(in: 0..<Slot.allCases.count)]
         let el = Element.allCases[Int.random(in: 0..<Element.allCases.count)]
-        let g = Gear.make(slot, tier: areaIdx, rarity: Gear.rollRarity(Gear.shifted(w, level: level)), element: el)
+        var g = Gear.make(slot, tier: areaIdx, rarity: Gear.rollRarity(Gear.shifted(w, level: level)), element: el)
+        g.iv = Int.random(in: 0...100)
         pro.addGear(g)
         runGear.append(g)
-        showGot(icon: gearIconName(uid: g.uid, slot: g.slot.rawValue, tier: g.tier, element: g.element.rawValue), name: g.name, sub: "\(g.rarityName)　\(g.slot.name)", color: g.color, n: 1, rare: g.rarity >= 3, gear: true)
+        showGot(icon: gearIconName(uid: g.uid, slot: g.slot.rawValue, tier: g.tier, element: g.element.rawValue), name: g.name, sub: "\(g.rarityName)　\(g.slot.name)　個体値\(g.ivRank)", color: g.color, n: 1, rare: g.rarity >= 3, gear: true)
         feedAdd("［\(g.slot.name)］\(g.name)【\(g.rarityName)】入手！", g.color)
         popup("装備入手！", player.simdPosition, g.uiColor, 1.3)
         if g.rarity >= 4 {
@@ -154,12 +163,13 @@ extension Game {
     }
 
     func grantUnique(_ d: UniqueDef) {
-        let g = Gear.unique(d)
+        var g = Gear.unique(d)
+        g.iv = Int.random(in: 0...100)
         let first = !pro.uniques.contains(d.id)
         pro.addGear(g)
         if first { pro.uniques.append(d.id) } else { pro.souls += 10 }
         runGear.append(g)
-        showGot(icon: gearIconName(uid: g.uid, slot: g.slot.rawValue, tier: g.tier, element: g.element.rawValue), name: g.name, sub: "\(g.rarityName)　\(g.slot.name)", color: g.color, n: 1, rare: g.rarity >= 3, gear: true)
+        showGot(icon: gearIconName(uid: g.uid, slot: g.slot.rawValue, tier: g.tier, element: g.element.rawValue), name: g.name, sub: "\(g.rarityName)　\(g.slot.name)　個体値\(g.ivRank)", color: g.color, n: 1, rare: g.rarity >= 3, gear: true)
         let p = player.simdPosition
         showBanner("★ 神話級 ★", d.name)
         say("【\(d.name)】を手に入れた！ \(first ? "（初入手！）" : "（所持済み：魂片+10）")")
@@ -244,6 +254,9 @@ extension Game {
         bossFrac = 0
         give(.essence, 1 + (depth >= 2 ? 1 : 0))
         give(.core, 2)
+        let cn = depth >= 1 && Float.random(in: 0..<1) < 0.25 ? 2 : 1
+        pro.cores["\(areaIdx)"] = pro.coreCount(areaIdx) + cn
+        showGot(icon: "gem", name: coreName(areaIdx), sub: "ボス限定素材", color: .pink, n: cn, rare: true)
         addGold(Int(200 * Float(areaIdx + 1) * (1 + Float(depth) * 0.3)))
         let s = 6 + areaIdx * 3 + depth * 2
         pro.souls += s
@@ -526,3 +539,7 @@ extension Game {
         }
     }
 }
+
+func gradeName(_ q: Int) -> String { ["", "上質な", "極上の"][q] }
+func gradeColor(_ q: Int) -> Color { [Color.white, Color.cyan, Color.orange][q] }
+func coreName(_ area: Int) -> String { "\(Area.all[area].boss.name)の王核" }

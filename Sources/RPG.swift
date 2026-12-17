@@ -510,8 +510,14 @@ struct Gear: Codable, Identifiable {
     var roll: Float
     var locked = false
     var uid: String? = nil
+    var iv: Int? = nil        // 個体値0〜100（旧装備はnil＝標準）
+    var core: Bool? = nil     // 王核で鍛えた装備
 
-    enum CodingKeys: String, CodingKey { case id, slot, tier, rarity, element, plus, affixes, skills, roll, locked, uid }
+    var ivValue: Int { iv ?? 50 }
+    var ivRank: String { ivValue >= 95 ? "S" : ivValue >= 80 ? "A" : ivValue >= 55 ? "B" : ivValue >= 30 ? "C" : "D" }
+    var ivText: String { "個体値 \(ivValue)（\(ivRank)）性能\(85 + ivValue * 30 / 100)%" }
+
+    enum CodingKeys: String, CodingKey { case id, slot, tier, rarity, element, plus, affixes, skills, roll, locked, uid, iv, core }
 
     static let rarityNames = ["並", "良", "希少", "英雄", "伝説", "神話"]
     static let rarityColors: [UIColor] = [UIColor(white: 0.78, alpha: 1), UIColor.systemGreen, UIColor.systemBlue, UIColor.systemPurple, UIColor.systemOrange, UIColor.systemPink]
@@ -529,16 +535,18 @@ struct Gear: Codable, Identifiable {
     static let baseB: [Float] = [12, 7, 35, 2.1, 1.4, 1.75, 1.4]
 
     var def: UniqueDef? { UniqueDef.find(uid) }
-    var name: String {
+    var baseName: String {
         if let d = def { return d.name }
         return Gear.prefixes[element.rawValue] + Gear.bases[slot.rawValue][min(max(tier, 0), 6)]
     }
+    var name: String { (core == true ? "王核の" : "") + baseName }
     var color: Color { Color(Gear.rarityColors[min(rarity, 5)]) }
     var uiColor: UIColor { Gear.rarityColors[min(rarity, 5)] }
     var rarityName: String { Gear.rarityNames[min(rarity, 5)] }
     var baseValue: Float {
         let b = Gear.baseA[slot.rawValue] + Float(tier) * Gear.baseB[slot.rawValue]
         return b * (1 + Float(rarity) * 0.3) * (1 + Float(plus) * 0.12) * roll
+            * (0.85 + Float(ivValue) * 0.003) * (core == true ? 1.2 : 1)
     }
     var mainLabel: String { ["攻撃力", "防御力", "体力", "防御力", "防御力", "防御力", "防御力"][slot.rawValue] }
     var mainText: String { slot == .charm ? "体力 +\(Int(baseValue))" : "\(mainLabel) \(Int(baseValue))" }
@@ -617,6 +625,8 @@ extension Gear {
         roll = c.get(.roll, Float(1))
         locked = c.get(.locked, false)
         uid = c.get(.uid, String?.none)
+        iv = c.get(.iv, Int?.none)
+        core = c.get(.core, Bool?.none)
     }
 }
 
@@ -651,11 +661,13 @@ struct Progress: Codable {
     var pvpWins = 0
     var pvpLosses = 0
     var uniques: [String] = []
+    var hiMats: [String: Int] = [:]   // 上質・極上（標準は従来の mats）
+    var cores: [String: Int] = [:]    // ボス限定の王核（キーはエリア番号）
     var pity = 0
     var puzzles = 0
 
     enum CodingKeys: String, CodingKey {
-        case level, xp, points, gold, potions, souls, mats, gear, eqW, eqA, eqC, eqHead, eqArms, eqLegs, eqFeet, perks, kills, maxLv
+        case level, xp, hiMats, cores, points, gold, potions, souls, mats, gear, eqW, eqA, eqC, eqHead, eqArms, eqLegs, eqFeet, perks, kills, maxLv
         case cleared, depth, clears, job, bestDPS, runs, shop, pvpWins, pvpLosses, uniques, pity, puzzles
     }
 
@@ -849,15 +861,31 @@ struct Progress: Codable {
         for (m, n) in r.mats where count(m) < n { return false }
         return true
     }
+    func count(_ m: Mat, grade: Int) -> Int { grade == 0 ? count(m) : hiMats["\(m.rawValue)#\(grade)"] ?? 0 }
+    mutating func add(_ m: Mat, _ n: Int, grade: Int) {
+        if grade == 0 { add(m, n) } else { hiMats["\(m.rawValue)#\(grade)"] = max(0, count(m, grade: grade) + n) }
+    }
+    mutating func sellMat(_ m: Mat, grade: Int) {
+        guard count(m, grade: grade) > 0 else { return }
+        add(m, -1, grade: grade); gold += m.value * (grade == 2 ? 8 : 3)
+    }
+    func coreCount(_ area: Int) -> Int { cores["\(area)"] ?? 0 }
+    func canCraft(_ r: Recipe, tier: Int, grade: Int, core: Bool) -> Bool {
+        gold >= r.gold && r.mats.allSatisfy { count($0.0, grade: grade) >= $0.1 } && (!core || coreCount(tier) > 0)
+    }
     @discardableResult
-    mutating func craft(_ slot: Slot, _ tier: Int, _ element: Element, fine: Bool) -> Gear? {
+    mutating func craft(_ slot: Slot, _ tier: Int, _ element: Element, fine: Bool, grade: Int = 0, core: Bool = false) -> Gear? {
         let t = min(max(tier, 0), tierMax)
         let r = Progress.recipe(slot, t, element, fine: fine)
-        guard canPay(r) else { return nil }
+        guard canCraft(r, tier: t, grade: grade, core: core) else { return nil }
         gold -= r.gold
-        for (m, n) in r.mats { add(m, -n) }
+        for (m, n) in r.mats { add(m, -n, grade: grade) }
+        if core { cores["\(t)"] = coreCount(t) - 1 }
         let w: [Float] = fine ? [0, 22, 45, 28, 5] : [48, 33, 15, 4, 0]
-        let g = Gear.make(slot, tier: t, rarity: Gear.rollRarity(w), element: element)
+        let rarity = core ? 4 : min(4, Gear.rollRarity(w) + grade)
+        var g = Gear.make(slot, tier: t, rarity: rarity, element: element)
+        g.iv = Int.random(in: (core ? 70 : grade * 30)...100)
+        if core { g.core = true }
         addGear(g)
         return g
     }
@@ -895,12 +923,6 @@ struct Progress: Codable {
         guard k > 0 else { return }
         add(m, -k); gold += k * m.value
     }
-    mutating func buyMat(_ m: Mat, _ n: Int) {
-        guard n > 0 else { return }
-        let cost = m.value * 3 * n
-        guard gold >= cost else { return }
-        gold -= cost; add(m, n)
-    }
     var potionPrice: Int { 60 }
     mutating func buyPotion() {
         guard gold >= potionPrice else { return }
@@ -931,6 +953,7 @@ extension Progress {
         gold = c.get(.gold, 0); potions = c.get(.potions, 3); souls = c.get(.souls, 0)
         mats = c.get(.mats, [String: Int]())
         gear = c.get(.gear, [Gear]())
+        hiMats = c.get(.hiMats, [String: Int]()); cores = c.get(.cores, [String: Int]())
         eqW = c.get(.eqW, UUID?.none); eqA = c.get(.eqA, UUID?.none); eqC = c.get(.eqC, UUID?.none)
         eqHead = c.get(.eqHead, UUID?.none); eqArms = c.get(.eqArms, UUID?.none)
         eqLegs = c.get(.eqLegs, UUID?.none); eqFeet = c.get(.eqFeet, UUID?.none)
