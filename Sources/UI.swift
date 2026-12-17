@@ -153,6 +153,16 @@ struct PlayView: View {
             SceneHolder(game: game).ignoresSafeArea()
             hud
         .overlay { GotStack(items: game.got).offset(y: -20) }
+            if game.bossFrac > 0 {
+                bossBar.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .padding(.bottom, 2).allowsHitTesting(false)
+            }
+            if let info = game.nearDrop {
+                DropCard(info: info)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .padding(.top, 8).padding(.trailing, 24 + 110 + 12).allowsHitTesting(false)
+                    .transition(.opacity)
+            }
             PlayControls(game: game)
             Rectangle().fill(game.flashColor ?? Color.clear).ignoresSafeArea().allowsHitTesting(false)
                 .animation(.easeOut(duration: 0.2), value: game.flashColor != nil)
@@ -204,7 +214,6 @@ struct PlayView: View {
                     .overlay(Capsule().stroke(gold, lineWidth: 1))
                     .frame(maxWidth: .infinity)
             }
-            if game.bossFrac > 0 { bossBar }
             if game.pvp { oppBar }
             RText(game.message).font(.callout.bold()).shadow(radius: 3).frame(maxWidth: .infinity)
             Spacer()
@@ -216,10 +225,8 @@ struct PlayView: View {
             FrameBar(asset: .player, width: 270, frac: CGFloat(game.hp / max(1, game.maxHP)),
                      color: game.hp < game.maxHP * 0.3 ? .red : Color(red: 0.2, green: 0.75, blue: 0.3),
                      shield: CGFloat(game.shield / max(1, game.maxHP)), text: "\(Int(game.hp)) / \(Int(game.maxHP))")
-            ZStack(alignment: .leading) {
-                Rectangle().fill(Color.white.opacity(0.12))
-                Rectangle().fill(Color.cyan.opacity(0.8)).frame(width: 220 * CGFloat(max(0, min(1, Double(game.pro.xp) / Double(max(1, game.pro.xpNeed))))))
-            }.frame(width: 220, height: 4)
+            FrameBar(asset: .mp, width: 220, frac: CGFloat(max(0, min(1, Double(game.pro.xp) / Double(max(1, game.pro.xpNeed))))),
+                     color: Color.cyan, text: "")
             RText("Lv \(game.pro.level)　\(game.areaName)　部屋 \(game.roomNo + 1)/7　\(game.depth + 1)周目").font(.caption2)
             if game.streak >= 3 { RText("🔥 \(game.streak) COMBO").font(.caption.bold()).foregroundStyle(.orange) }
             if game.blessed { RText("✨ 謎解きの加護（与ダメ+15%）").font(.caption2).foregroundStyle(.green) }
@@ -274,12 +281,12 @@ struct PlayView: View {
     var bossBar: some View {
         VStack(spacing: 1) {
             HStack(spacing: 8) {
-                RText(game.bossName).font(.system(size: 18, weight: .black, design: .serif)).foregroundStyle(gold)
+                RText(game.bossName).font(.system(size: 16, weight: .black, design: .serif)).foregroundStyle(gold)
                 RText("Lv\(game.bossLevel)").font(.caption.bold())
                 RText("弱点 \(game.bossWeak.name)").font(.caption2.bold())
                     .padding(.horizontal, 6).background(game.bossWeak.ui.opacity(0.45), in: Capsule())
             }.shadow(color: .black, radius: 2)
-            FrameBar(asset: .boss, width: 480, frac: CGFloat(game.bossFrac), color: Color(red: 0.85, green: 0.1, blue: 0.15),
+            FrameBar(asset: .boss, width: 340, frac: CGFloat(game.bossFrac), color: Color(red: 0.85, green: 0.1, blue: 0.15),
                      text: "\(Int(game.bossNow)) / \(Int(game.bossMax))  \(Int((game.bossFrac * 100).rounded(.up)))%")
         }.frame(maxWidth: .infinity)
     }
@@ -1170,6 +1177,38 @@ struct FrameBar: View {
         .onChange(of: frac) { _, v in
             if v < ghost { withAnimation(.easeIn(duration: 0.45).delay(0.35)) { ghost = v } } else { ghost = v }
         }
+    }
+}
+
+// MARK: - ドロップ情報カード
+
+struct DropCard: View {
+    let info: DropInfo
+    var body: some View {
+        HStack(spacing: 8) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 6).fill(Color.black.opacity(0.55))
+                RoundedRectangle(cornerRadius: 6).stroke(info.color, lineWidth: 2)
+                if info.iconSet == 0 { GearIconImage(info.icon, 44) } else { IconImage(info.icon, 44) }
+            }.frame(width: 52, height: 52)
+            VStack(alignment: .leading, spacing: 1) {
+                RText(info.name).font(.system(size: 13, weight: .black)).foregroundStyle(info.color).lineLimit(1).minimumScaleFactor(0.7)
+                RText(info.sub).font(.system(size: 10, weight: .bold)).foregroundStyle(.white.opacity(0.9))
+                if !info.detail.isEmpty {
+                    RText(info.detail).font(.system(size: 9, weight: .semibold)).foregroundStyle(.white.opacity(0.75)).lineLimit(1).minimumScaleFactor(0.7)
+                }
+                if info.pickable {
+                    RText("「拾う」ボタンで入手").font(.system(size: 10, weight: .black)).foregroundStyle(Color.yellow)
+                } else {
+                    RText("もっと近づこう").font(.system(size: 9, weight: .bold)).foregroundStyle(.white.opacity(0.55))
+                }
+            }
+        }
+        .padding(6)
+        .frame(width: 250, alignment: .leading)
+        .background(Color.black.opacity(0.62), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(info.color.opacity(0.8), lineWidth: 1.5))
+        .foregroundStyle(.white)
     }
 }
 

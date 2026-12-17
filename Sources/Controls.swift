@@ -3,7 +3,7 @@ import SwiftUI
 // MARK: - 操作配置（セーブデータとは別のキーに保存。旧セーブには影響しない）
 
 enum CtlID: String, Codable, CaseIterable {
-    case stick, attack, skill, roll, art, potion
+    case stick, attack, skill, roll, art, potion, pickup
 
     var label: String {
         switch self {
@@ -13,6 +13,7 @@ enum CtlID: String, Codable, CaseIterable {
         case .roll: return "回避"
         case .art: return "属性技"
         case .potion: return "回復薬"
+        case .pickup: return "拾う"
         }
     }
     /// 倍率1.0のときの直径
@@ -24,6 +25,7 @@ enum CtlID: String, Codable, CaseIterable {
         case .roll: return 70
         case .art: return 72
         case .potion: return 58
+        case .pickup: return 82
         }
     }
 }
@@ -39,8 +41,9 @@ struct ControlLayout: Codable, Equatable {
     var items: [String: CtlItem] = ControlLayout.defaults
     var floating = true      // true: 触れた場所にスティックが出る / false: 固定位置
     var sens: Double = 1.0   // スティック感度
+    var ver = 2              // 1→2: 回復薬の初期位置を上へ（ボス体力バーを画面下部に置くため）
 
-    enum CodingKeys: String, CodingKey { case items, floating, sens }
+    enum CodingKeys: String, CodingKey { case items, floating, sens, ver }
 
     /// 初期配置：右手の親指が届く弧の上に、攻撃→技→回避→属性技の順で並べる
     static let defaults: [String: CtlItem] = [
@@ -49,7 +52,8 @@ struct ControlLayout: Codable, Equatable {
         CtlID.skill.rawValue: CtlItem(x: 0.745, y: 0.82, scale: 1.0, opacity: 0.85),
         CtlID.roll.rawValue: CtlItem(x: 0.775, y: 0.53, scale: 1.0, opacity: 0.85),
         CtlID.art.rawValue: CtlItem(x: 0.90, y: 0.45, scale: 1.0, opacity: 0.85),
-        CtlID.potion.rawValue: CtlItem(x: 0.60, y: 0.87, scale: 1.0, opacity: 0.85)
+        CtlID.potion.rawValue: CtlItem(x: 0.60, y: 0.72, scale: 1.0, opacity: 0.85),
+        CtlID.pickup.rawValue: CtlItem(x: 0.62, y: 0.50, scale: 1.0, opacity: 0.95)
     ]
 
     func item(_ id: CtlID) -> CtlItem {
@@ -82,6 +86,13 @@ struct ControlLayout: Codable, Equatable {
         items = ControlLayout.defaults.merging(got) { _, new in new }
         floating = c.get(.floating, true)
         sens = c.get(.sens, 1.0)
+        let v = c.get(.ver, 1)
+        if v < 2, let p = got[CtlID.potion.rawValue], p.y > 0.8, let d = ControlLayout.defaults[CtlID.potion.rawValue] {
+            var np = p
+            np.y = d.y
+            items[CtlID.potion.rawValue] = np
+        }
+        ver = 2
     }
 }
 
@@ -98,29 +109,46 @@ struct PotionPad: View {
     }
 }
 
-/// 固定／フロート切替・感度調整つきのスティック
+/// 装備を拾うボタン（足元に装備ドロップがあるときだけ出る）
+struct PickupPad: View {
+    let size: CGFloat
+    @Environment(\.padDown) var down
+    var body: some View {
+        ZStack {
+            extraUIImageView(.pickup).frame(width: size, height: size)
+            Text(verbatim: "拾う").font(.system(size: max(10, size * 0.17), weight: .black))
+                .shadow(color: .black, radius: 1, x: 1, y: 1).shadow(color: .black, radius: 1)
+                .offset(y: size * 0.36)
+        }
+        .frame(width: size, height: size)
+        .shadow(color: Color.yellow.opacity(down ? 0.2 : 0.65), radius: down ? 3 : 9)
+    }
+}
+
+/// 固定／フロート切替・感度調整つきのスティック。
+/// フロート時は、指が台座の可動範囲を超えて大きく動くと台座ごと指に追従する（ブロスタ式）。
 struct StickControl: View {
     let d: CGFloat
     let floating: Bool
     let sens: Double
     let opacity: Double
     let move: (CGSize) -> Void
-    @GestureState private var drag: DragGesture.Value? = nil
+    @GestureState private var active = false
+    @State private var base: CGPoint? = nil     // 台座の中心（ゾーン内座標）
+    @State private var finger: CGPoint = .zero  // 指の位置
 
     private var zone: CGFloat { floating ? d * 2.4 : d * 1.7 }
     private var reach: CGFloat { d * 0.45 / CGFloat(max(0.5, sens)) }
+    private var center: CGPoint { CGPoint(x: zone / 2, y: zone / 2) }
 
-    private func origin(_ v: DragGesture.Value) -> CGPoint {
-        floating ? v.startLocation : CGPoint(x: zone / 2, y: zone / 2)
-    }
-    private func knob(_ v: DragGesture.Value) -> CGSize {
-        let o = origin(v)
-        let x = v.location.x - o.x, y = v.location.y - o.y
+    /// 台座中心から指へのベクトル（可動範囲でクリップ）
+    private var knobVec: CGSize {
+        guard let b = base else { return .zero }
+        let x = finger.x - b.x, y = finger.y - b.y
         let k = min(1, reach / max(1, hypot(x, y)))
         return CGSize(width: x * k, height: y * k)
     }
-    private func output(_ v: DragGesture.Value) -> CGSize {
-        let k = knob(v)
+    private func output(_ k: CGSize) -> CGSize {
         let r = hypot(k.width, k.height)
         let dead = reach * 0.12
         guard r > dead else { return .zero }
@@ -128,20 +156,50 @@ struct StickControl: View {
         return CGSize(width: k.width / r * CGFloat(m), height: k.height / r * CGFloat(m))
     }
 
+    private func update(_ v: DragGesture.Value) {
+        var b = base ?? (floating ? v.startLocation : center)
+        if floating {
+            // 台座の可動範囲を超えたぶんだけ台座を指のほうへ引きずる
+            let dx = v.location.x - b.x, dy = v.location.y - b.y
+            let r = hypot(dx, dy)
+            if r > reach {
+                let k = (r - reach) / r
+                b.x += dx * k
+                b.y += dy * k
+            }
+            let m = d / 2
+            b.x = min(max(b.x, m), zone - m)
+            b.y = min(max(b.y, m), zone - m)
+        }
+        base = b
+        finger = v.location
+        move(output(knobVec))
+    }
+
+    private func release() {
+        base = nil
+        move(.zero)
+    }
+
     var body: some View {
         ZStack(alignment: .topLeading) {
             Color.clear.contentShape(Rectangle())
-            let o = drag.map { origin($0) } ?? CGPoint(x: zone / 2, y: zone / 2)
-            let k = drag.map { knob($0) } ?? .zero
+            let o = base ?? center
+            let k = knobVec
             controlUIImageView(.joystickBase).resizable().frame(width: d, height: d)
-                .opacity(drag == nil ? 0.7 : 1).position(o)
+                .opacity(base == nil ? 0.7 : 1).position(o)
             controlUIImageView(.joystickKnob).resizable().frame(width: d * 0.46, height: d * 0.46)
                 .position(x: o.x + k.width, y: o.y + k.height)
         }
         .frame(width: zone, height: zone)
         .opacity(opacity)
-        .gesture(DragGesture(minimumDistance: 0).updating($drag) { v, s, _ in s = v })
-        .onChange(of: drag.map { output($0) } ?? .zero) { _, v in move(v) }
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .updating($active) { _, s, _ in s = true }
+                .onChanged { v in update(v) }
+                .onEnded { _ in release() }
+        )
+        .onChange(of: active) { _, a in if !a { release() } }
         .onDisappear { move(.zero) }
     }
 }
@@ -164,6 +222,13 @@ struct PlayControls: View {
                     .allowsHitTesting(game.pro.potions > 0)
                     .opacity(po.opacity)
                     .position(x: po.x * W, y: po.y * H)
+
+                if game.nearDrop?.pickable == true {
+                    let pk = L.item(.pickup)
+                    TouchPad(down: { game.pickupNear() }) { PickupPad(size: CtlID.pickup.baseSize * CGFloat(pk.scale)) }
+                        .opacity(pk.opacity)
+                        .position(x: pk.x * W, y: pk.y * H)
+                }
 
                 let sk = L.item(.skill)
                 TouchPad(down: { game.useSkill() }) { Pad(title: game.job.skill, size: CtlID.skill.baseSize * CGFloat(sk.scale), frac: game.cdSkill) }
@@ -258,8 +323,8 @@ struct ControlEditorView: View {
         switch id {
         case .stick:
             ZStack {
-                Circle().fill(Color.black.opacity(0.35)).overlay(Circle().stroke(gold.opacity(0.9), lineWidth: 2))
-                Circle().fill(Color.white.opacity(0.7)).frame(width: d * 0.42, height: d * 0.42)
+                controlUIImageView(.joystickBase).resizable().frame(width: d, height: d)
+                controlUIImageView(.joystickKnob).resizable().frame(width: d * 0.46, height: d * 0.46)
             }.frame(width: d, height: d)
         case .potion:
             PotionPad(size: d, count: game.pro.potions)
@@ -271,6 +336,8 @@ struct ControlEditorView: View {
             Pad(title: job.skill, size: d)
         case .art:
             Pad(title: elem.art, size: d, tint: elem.ui, art: .element)
+        case .pickup:
+            PickupPad(size: d)
         }
     }
 
@@ -303,7 +370,7 @@ struct ControlEditorView: View {
         VStack(spacing: 6) {
             HStack(spacing: 6) {
                 Text(verbatim: "操作配置").font(.system(size: 14, weight: .bold, design: .serif)).foregroundStyle(gold)
-                Text(verbatim: "ドラッグで移動・タップで選択").font(.caption2).foregroundStyle(.white.opacity(0.6))
+                Text(verbatim: "ドラッグで移動・タップで選択（拾うボタンは装備ドロップの近くで出ます）").font(.caption2).foregroundStyle(.white.opacity(0.6))
                 Spacer(minLength: 4)
                 small("初期配置") { draft = ControlLayout() }
                 small("左右反転") { draft.mirror() }

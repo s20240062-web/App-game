@@ -182,7 +182,7 @@ func hero(_ job: Job, look: HeroLook = .none) -> SCNNode {
     n.addChildNode(body)
     let b = HeroBuilder(job: job, look: look, root: n, body: body, wpn: wpn)
     b.build()
-    body.addChildNode(wpn)
+    (body.childNode(withName: "armR", recursively: false) ?? body).addChildNode(wpn)
     return n
 }
 
@@ -259,60 +259,66 @@ private struct HeroBuilder {
         let lp = look.legs, fp = look.feet
         for s: Float in [-1, 1] {
             let hip = hbV(s * 0.15, 0.80, 0), ankle = hbV(s * 0.15, 0.16, 0.02)
-            body.addChildNode(hbLimb(hip, ankle, 0.105, trousers))
+            // 歩行モーション用：股関節を支点に回る脚ノード（子は従来どおり体の座標で配置）
+            let leg = SCNNode()
+            leg.name = s < 0 ? "legL" : "legR"
+            leg.simdPosition = hip
+            leg.pivot = SCNMatrix4MakeTranslation(hip.x, hip.y, hip.z)
+            body.addChildNode(leg)
+            leg.addChildNode(hbLimb(hip, ankle, 0.105, trousers))
             if let p = lp {
                 let pal = TierPal.of(p.tier)
                 let kneeP = hbV(s * 0.15, 0.50, 0.04)
-                body.addChildNode(hbLimb(hbV(s * 0.15, 0.80, 0), kneeP, 0.13, pal.main, metal: true))
-                body.addChildNode(hbMetal(hbBall(0.10, 10), pal.trim, s * 0.15, 0.50, 0.11))
-                body.addChildNode(hbLimb(hbV(s * 0.15, 0.44, 0.04), hbV(s * 0.15, 0.20, 0.02), 0.115, pal.main, metal: true))
-                body.addChildNode(hbMetal(hbBox(0.26, 0.05, 0.24), pal.trim, s * 0.15, 0.78, 0.0))
+                leg.addChildNode(hbLimb(hbV(s * 0.15, 0.80, 0), kneeP, 0.13, pal.main, metal: true))
+                leg.addChildNode(hbMetal(hbBall(0.10, 10), pal.trim, s * 0.15, 0.50, 0.11))
+                leg.addChildNode(hbLimb(hbV(s * 0.15, 0.44, 0.04), hbV(s * 0.15, 0.20, 0.02), 0.115, pal.main, metal: true))
+                leg.addChildNode(hbMetal(hbBox(0.26, 0.05, 0.24), pal.trim, s * 0.15, 0.78, 0.0))
                 switch p.tier {
                 case 1:
-                    body.addChildNode(glow(cone(0, 0.045, 0.2), pal.glow, s * 0.27, 0.5, 0.02))
+                    leg.addChildNode(glow(cone(0, 0.045, 0.2), pal.glow, s * 0.27, 0.5, 0.02))
                 case 2:
-                    body.addChildNode(glow(hbBox(0.02, 0.3, 0.02, 0.005), pal.glow, s * 0.15, 0.62, 0.135))
+                    leg.addChildNode(glow(hbBox(0.02, 0.3, 0.02, 0.005), pal.glow, s * 0.15, 0.62, 0.135))
                 case 3:
-                    body.addChildNode(hbEul(part(cone(0, 0.04, 0.2), pal.trim, s * 0.27, 0.55, 0.02), 0, 0, -s * 1.2))
+                    leg.addChildNode(hbEul(part(cone(0, 0.04, 0.2), pal.trim, s * 0.27, 0.55, 0.02), 0, 0, -s * 1.2))
                 case 4:
-                    body.addChildNode(hbEul(hbMetal(hbBox(0.02, 0.28, 0.12), pal.trim, s * 0.28, 0.45, -0.02), 0, 0, s * 0.35))
+                    leg.addChildNode(hbEul(hbMetal(hbBox(0.02, 0.28, 0.12), pal.trim, s * 0.28, 0.45, -0.02), 0, 0, s * 0.35))
                 case 5:
-                    body.addChildNode(hbEul(part(cone(0, 0.05, 0.18), pal.trim, s * 0.15, 0.5, 0.2), Float.pi / 2, 0, 0))
+                    leg.addChildNode(hbEul(part(cone(0, 0.05, 0.18), pal.trim, s * 0.15, 0.5, 0.2), Float.pi / 2, 0, 0))
                 case 6:
-                    body.addChildNode(glow(hbBall(0.045, 8), pal.glow, s * 0.15, 0.5, 0.2))
+                    leg.addChildNode(glow(hbBall(0.045, 8), pal.glow, s * 0.15, 0.5, 0.2))
                 default:
                     break
                 }
-                if p.rarity >= 3 { body.addChildNode(glow(hbBox(0.02, 0.18, 0.02, 0.005), pal.glow, s * 0.15, 0.30, 0.125)) }
+                if p.rarity >= 3 { leg.addChildNode(glow(hbBox(0.02, 0.18, 0.02, 0.005), pal.glow, s * 0.15, 0.30, 0.125)) }
             }
             // 足
             if let p = fp {
                 let pal = TierPal.of(p.tier)
-                body.addChildNode(hbLimb(hbV(s * 0.15, 0.34, 0.02), hbV(s * 0.15, 0.12, 0.02), 0.125, pal.main, metal: true))
-                body.addChildNode(hbMetal(hbBox(0.25, 0.17, 0.42, 0.04), pal.main, s * 0.15, 0.085, 0.07))
-                body.addChildNode(hbMetal(hbBall(0.10, 10), pal.trim, s * 0.15, 0.10, 0.27))
-                body.addChildNode(hbMetal(hbBox(0.26, 0.04, 0.26), pal.trim, s * 0.15, 0.36, 0.02))
+                leg.addChildNode(hbLimb(hbV(s * 0.15, 0.34, 0.02), hbV(s * 0.15, 0.12, 0.02), 0.125, pal.main, metal: true))
+                leg.addChildNode(hbMetal(hbBox(0.25, 0.17, 0.42, 0.04), pal.main, s * 0.15, 0.085, 0.07))
+                leg.addChildNode(hbMetal(hbBall(0.10, 10), pal.trim, s * 0.15, 0.10, 0.27))
+                leg.addChildNode(hbMetal(hbBox(0.26, 0.04, 0.26), pal.trim, s * 0.15, 0.36, 0.02))
                 switch p.tier {
                 case 1:
-                    body.addChildNode(hbEul(glow(cone(0, 0.045, 0.22), pal.glow, s * 0.15, 0.2, -0.16), -2.0, 0, 0))
+                    leg.addChildNode(hbEul(glow(cone(0, 0.045, 0.22), pal.glow, s * 0.15, 0.2, -0.16), -2.0, 0, 0))
                 case 2:
-                    body.addChildNode(glow(hbBox(0.2, 0.018, 0.34, 0.004), pal.glow, s * 0.15, 0.012, 0.07))
+                    leg.addChildNode(glow(hbBox(0.2, 0.018, 0.34, 0.004), pal.glow, s * 0.15, 0.012, 0.07))
                 case 3:
                     for k: Float in [-1, 0, 1] {
-                        body.addChildNode(hbEul(part(cone(0, 0.025, 0.14), pal.trim, s * 0.15 + k * 0.06, 0.07, 0.34), Float.pi / 2, 0, 0))
+                        leg.addChildNode(hbEul(part(cone(0, 0.025, 0.14), pal.trim, s * 0.15 + k * 0.06, 0.07, 0.34), Float.pi / 2, 0, 0))
                     }
                 case 4:
-                    body.addChildNode(hbEul(hbMetal(hbBox(0.02, 0.16, 0.1), pal.trim, s * 0.29, 0.30, -0.02), 0, 0, s * 0.5))
+                    leg.addChildNode(hbEul(hbMetal(hbBox(0.02, 0.16, 0.1), pal.trim, s * 0.29, 0.30, -0.02), 0, 0, s * 0.5))
                 case 5:
-                    body.addChildNode(hbEul(part(cone(0, 0.045, 0.2), pal.trim, s * 0.15, 0.14, -0.2), -2.0, 0, 0))
+                    leg.addChildNode(hbEul(part(cone(0, 0.045, 0.2), pal.trim, s * 0.15, 0.14, -0.2), -2.0, 0, 0))
                 case 6:
-                    body.addChildNode(glow(cone(0, 0.04, 0.2), pal.glow, s * 0.28, 0.26, 0.0))
+                    leg.addChildNode(glow(cone(0, 0.04, 0.2), pal.glow, s * 0.28, 0.26, 0.0))
                 default:
                     break
                 }
             } else {
-                body.addChildNode(hbMetal(hbBox(0.22, 0.16, 0.38, 0.045), leather, s * 0.15, 0.08, 0.07))
-                body.addChildNode(part(hbBox(0.25, 0.07, 0.25, 0.02), TierPal.c(0.22, 0.14, 0.08), s * 0.15, 0.2, 0.02))
+                leg.addChildNode(hbMetal(hbBox(0.22, 0.16, 0.38, 0.045), leather, s * 0.15, 0.08, 0.07))
+                leg.addChildNode(part(hbBox(0.25, 0.07, 0.25, 0.02), TierPal.c(0.22, 0.14, 0.08), s * 0.15, 0.2, 0.02))
             }
         }
     }
@@ -412,9 +418,14 @@ private struct HeroBuilder {
         let p = look.arms
         for s: Float in [-1, 1] {
             let sh = hbV(s * 0.44, 1.34, 0)
+            let arm = SCNNode()
+            arm.name = s < 0 ? "armL" : "armR"
+            arm.simdPosition = sh
+            arm.pivot = SCNMatrix4MakeTranslation(sh.x, sh.y, sh.z)
+            body.addChildNode(arm)
             let elbow = s > 0 ? hbV(0.46, 0.97, 0.10) : hbV(-0.46, 0.97, -0.03)
             let hand = s > 0 ? hbV(0.46, 0.72, 0.42) : hbV(-0.46, 0.62, 0.17)
-            body.addChildNode(hbLimb(sh, elbow, 0.085, look.armor == nil ? cloth : TierPal.of(look.armor?.tier ?? 0).dark))
+            arm.addChildNode(hbLimb(sh, elbow, 0.085, look.armor == nil ? cloth : TierPal.of(look.armor?.tier ?? 0).dark))
             if let ap = p {
                 let pal = TierPal.of(ap.tier)
                 let a = hbLerp(elbow, hand, 0.05), b = hbLerp(elbow, hand, 0.9)
@@ -440,23 +451,24 @@ private struct HeroBuilder {
                 default:
                     break
                 }
-                body.addChildNode(fa)
-                body.addChildNode(hbMetal(hbBall(0.095, 10), pal.main, hand.x, hand.y, hand.z))
-                if ap.rarity >= 3 { body.addChildNode(glow(hbBall(0.03, 6), pal.glow, hand.x, hand.y + 0.06, hand.z + 0.06)) }
+                arm.addChildNode(fa)
+                arm.addChildNode(hbMetal(hbBall(0.095, 10), pal.main, hand.x, hand.y, hand.z))
+                if ap.rarity >= 3 { arm.addChildNode(glow(hbBall(0.03, 6), pal.glow, hand.x, hand.y + 0.06, hand.z + 0.06)) }
             } else {
-                body.addChildNode(hbLimb(hbLerp(elbow, hand, 0.0), hbLerp(elbow, hand, 0.9), 0.07, skin))
-                body.addChildNode(part(hbBall(0.075, 10), skin, hand.x, hand.y, hand.z))
+                arm.addChildNode(hbLimb(hbLerp(elbow, hand, 0.0), hbLerp(elbow, hand, 0.9), 0.07, skin))
+                arm.addChildNode(part(hbBall(0.075, 10), skin, hand.x, hand.y, hand.z))
                 // 手首の布
-                body.addChildNode(hbLimb(hbLerp(elbow, hand, 0.55), hbLerp(elbow, hand, 0.85), 0.085, leather))
+                arm.addChildNode(hbLimb(hbLerp(elbow, hand, 0.55), hbLerp(elbow, hand, 0.85), 0.085, leather))
             }
         }
         // 剣士は左手に盾
         if job == .sword {
+            let armLNode = body.childNode(withName: "armL", recursively: false) ?? body
             let pal = TierPal.of(look.armor?.tier ?? look.arms?.tier ?? 0)
             let shield = hbEul(hbMetal(cyl(0.3, 0.06), pal.main, -0.62, 0.9, 0.18), 0, 0, Float.pi / 2)
-            body.addChildNode(shield)
-            body.addChildNode(hbEul(hbMetal(SCNTorus(ringRadius: 0.29, pipeRadius: 0.03), pal.trim, -0.62, 0.9, 0.18), 0, 0, Float.pi / 2))
-            body.addChildNode(glow(hbBall(0.06, 8), look.armor == nil ? eyeC : pal.glow, -0.66, 0.9, 0.18))
+            armLNode.addChildNode(shield)
+            armLNode.addChildNode(hbEul(hbMetal(SCNTorus(ringRadius: 0.29, pipeRadius: 0.03), pal.trim, -0.62, 0.9, 0.18), 0, 0, Float.pi / 2))
+            armLNode.addChildNode(glow(hbBall(0.06, 8), look.armor == nil ? eyeC : pal.glow, -0.66, 0.9, 0.18))
         }
     }
 
@@ -890,6 +902,64 @@ private struct HeroBuilder {
             em.simdPosition = hbV(0, 0.3, 0)
             em.addParticleSystem(hbElemFX(el, gc))
             top.addChildNode(em)
+        }
+    }
+}
+
+// MARK: - 歩行・攻撃・回避のモーション（手足の関節ノードを毎フレーム回す）
+
+extension Game {
+    func poseHero(_ dt: Float, moving: Bool, rolling: Bool) {
+        walkAmp += ((moving || rolling ? 1 : 0) - walkAmp) * min(1, dt * 12)
+        if moving || rolling { walkPh += dt * (rolling ? 18 : 12) }
+        let amp = walkAmp
+        let sw = sin(walkPh)
+        var legL = sw * 0.85 * amp, legR = -sw * 0.85 * amp
+        var armL = -sw * 0.7 * amp, armR = sw * 0.4 * amp
+        var lean = 0.1 * amp
+        var twist: Float = 0
+        var roll = sin(walkPh) * 0.05 * amp
+        var lunge: Float = 0
+        // 待機のゆるい呼吸
+        let br = sin(time * 2) * 0.05 * (1 - amp)
+        armL += br; armR -= br
+
+        if rolling {
+            legL = -1.2; legR = -0.9
+            armL = -1.3; armR = -1.3
+            lean = 0.75
+            roll = 0
+        } else if atkAnimT > 0 {
+            atkAnimT = max(0, atkAnimT - dt)
+            let p = 1 - atkAnimT / 0.34
+            let pulse = sin(min(1, p) * Float.pi)
+            if job == .sword {
+                if p < 0.3 {
+                    let u = p / 0.3
+                    armR = 1.1 * u; twist = -0.45 * u; lean = -0.05 * u
+                } else if p < 0.6 {
+                    let u = (p - 0.3) / 0.3
+                    armR = 1.1 - 2.9 * u; twist = -0.45 + 0.95 * u; lean = 0.2 * u; lunge = 0.18 * u
+                } else {
+                    let u = (p - 0.6) / 0.4
+                    armR = -1.8 * (1 - u); twist = 0.5 * (1 - u); lean = 0.2 * (1 - u); lunge = 0.18 * (1 - u)
+                }
+                armL = -0.5 * pulse
+            } else {
+                armR = -1.3 * pulse
+                armL = (job == .bow ? -1.1 : -0.6) * pulse
+                lean = -0.08 * pulse
+                lunge = -0.06 * pulse
+            }
+        }
+        limbs["legL"]?.simdEulerAngles.x = legL
+        limbs["legR"]?.simdEulerAngles.x = legR
+        limbs["armL"]?.simdEulerAngles.x = armL
+        limbs["armR"]?.simdEulerAngles.x = armR
+        if let b = playerBody {
+            b.simdEulerAngles = SIMD3<Float>(lean, twist, roll)
+            let bob: Float = (moving || rolling) ? abs(sin(walkPh)) * 0.12 : sin(time * 2) * 0.03
+            b.simdPosition = SIMD3<Float>(0, bob, lunge)
         }
     }
 }

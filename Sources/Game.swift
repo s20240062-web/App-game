@@ -223,12 +223,22 @@ struct FeedItem: Identifiable {
     @Published var oppName = ""
     @Published var pro = Progress.load() { didSet { scheduleSave() } }
     @Published var ctl = ControlLayout.load()
+    @Published var nearDrop: DropInfo? = nil
 
     let scene = SCNScene()
     let camera = SCNNode()
     var player = SCNNode()
     var playerBody: SCNNode?
     var playerWpn: SCNNode?
+    var limbs: [String: SCNNode] = [:]
+    var walkPh: Float = 0
+    var walkAmp: Float = 0
+    var atkAnimT: Float = 0
+    // 床ドロップ
+    var drops: [Drop] = []
+    var dropOrigin: SIMD3<Float>? = nil
+    var winPending = false
+    var winWait: Float = 0
     var stick = CGSize.zero
     var attacking = false
     var job = Job.sword
@@ -368,6 +378,7 @@ struct FeedItem: Identifiable {
         blessed = false; shortcut = false; puzzleHint = ""
         pvp = false; pvpNorm = false
         message = ""
+        drops = []; nearDrop = nil; dropOrigin = nil; winPending = false; winWait = 0
     }
 
     func start(job j: Job, area: Int, depth d: Int) {
@@ -388,6 +399,7 @@ struct FeedItem: Identifiable {
     }
 
     func toHub() {
+        flushDrops()
         Sound.shared.bgm(-1)
         phase = .hub
         choices = []; altarOpen = false; holdUI = false; shopOpen = false
@@ -415,6 +427,8 @@ struct FeedItem: Identifiable {
     }
 
     func enterRoom(_ t: RoomType) {
+        flushDrops()
+        winPending = false
         room = t; wave = 0; portalOpen = false; spawning = false; ambushed = false
         choices = []; altarOpen = false; shopOpen = false
         foes = []; zones = []; shots = []; props = []; timers = []
@@ -456,6 +470,11 @@ struct FeedItem: Identifiable {
         n.simdEulerAngles.y = Float.pi
         playerBody = n.childNode(withName: "body", recursively: false)
         playerWpn = n.childNode(withName: "wpn", recursively: true)
+        limbs = [:]
+        for k in ["legL", "legR", "armL", "armR"] {
+            if let c = n.childNode(withName: k, recursively: true) { limbs[k] = c }
+        }
+        walkPh = 0; walkAmp = 0; atkAnimT = 0
         let l = SCNLight()
         l.type = .omni
         l.color = UIColor(red: 1, green: 0.88, blue: 0.7, alpha: 1)
@@ -720,6 +739,7 @@ struct FeedItem: Identifiable {
         separate()
         updateZones(dt)
         updateProps()
+        updateDrops(dt)
         checkFlow()
         refreshHUD(dt)
     }
@@ -785,9 +805,7 @@ struct FeedItem: Identifiable {
         p = clampArena(p)
         player.simdPosition = p
         player.opacity = rollT > 0 ? 0.4 : 1
-        if let b = playerBody {
-            if len > 0.05 || rollT > 0 { b.simdPosition.y = abs(sin(time * 13)) * 0.12 } else { b.simdPosition.y = sin(time * 2) * 0.03 }
-        }
+        poseHero(dt, moving: len > 0.05, rolling: rollT > 0)
         var target = SIMD3<Float>(p.x * 0.45, 10.5, p.z * 0.6 + 12)
         if shake > 0 {
             target.x += Float.random(in: -1...1) * shake * 0.6
@@ -869,6 +887,7 @@ struct FeedItem: Identifiable {
     }
 
     func swingAnim() {
+        atkAnimT = 0.34
         guard let w = playerWpn else { return }
         w.removeAllActions()
         w.simdEulerAngles = SIMD3<Float>(0, 0, 0)
@@ -1149,6 +1168,7 @@ struct FeedItem: Identifiable {
     func useSkill() {
         guard phase == .play, !paused, skillCool <= 0 else { return }
         skillCool = 8 * cdrMult
+        atkAnimT = 0.34
         let p = player.simdPosition
         shake = max(shake, 0.2)
         castCircle(p, job.color)

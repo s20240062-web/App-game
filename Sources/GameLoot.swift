@@ -21,6 +21,8 @@ extension Game {
         let a = Area.of(areaIdx)
         let dr = min(2.0, 1 + stats[.drop] / 100)
         let pos = pr.node.simdPosition
+        dropOrigin = pos
+        defer { dropOrigin = nil }
         pr.node.runAction(.sequence([.group([.scale(to: 0.1, duration: 0.2), .fadeOut(duration: 0.2)]), .removeFromParentNode()]))
         spark(pos + SIMD3<Float>(0, 0.6, 0), UIColor.orange, 12, 0.14, 4)
         if pr.kind == .barrel {
@@ -94,6 +96,8 @@ extension Game {
         }
         let golden = pr.node.name == "golden"
         let puzzle = pr.node.name == "puzzle"
+        dropOrigin = pos
+        defer { dropOrigin = nil }
         pr.node.childNode(withName: "lid", recursively: false)?.runAction(.rotateBy(x: -1.8, y: 0, z: 0, duration: 0.3))
         spark(pos + SIMD3<Float>(0, 0.8, 0), UIColor.yellow, 16, 0.14, 4)
         let big = golden || puzzle
@@ -108,9 +112,15 @@ extension Game {
 
     // MARK: 報酬
 
+    /// 倍率計算までは従来どおり。dropOrigin があれば床に落とし、拾ったときに加算する
     func addGold(_ n0: Int) {
         let n = Int(Float(n0) * (1 + stats[.gold] / 100 + (stats.has(.greed) ? 0.3 : 0)))
         guard n > 0 else { return }
+        if let o = dropOrigin { spawnDrop(.coin(n), from: o); return }
+        collectCoin(n)
+    }
+
+    func collectCoin(_ n: Int) {
         pro.gold += n; runGold += n
         feedAdd("🪙 +\(n)", Color.yellow)
     }
@@ -124,8 +134,14 @@ extension Game {
             got[x < top ? 2 : x < top + mid ? 1 : 0] += 1
         }
         for q in 0...2 where got[q] > 0 {
-            pro.add(m, got[q], grade: q)
-            showGot(icon: matIcon(m), name: gradeName(q) + m.name, sub: q == 0 ? "素材" : "\(gradeName(q))素材", color: gradeColor(q), n: got[q], rare: q == 2)
+            if let o = dropOrigin { spawnDrop(.mat(m, q, got[q]), from: o) } else { collectMat(m, q, got[q], quiet: false) }
+        }
+    }
+
+    func collectMat(_ m: Mat, _ q: Int, _ n: Int, quiet: Bool) {
+        pro.add(m, n, grade: q)
+        if !quiet {
+            showGot(icon: matIcon(m), name: gradeName(q) + m.name, sub: q == 0 ? "素材" : "\(gradeName(q))素材", color: gradeColor(q), n: n, rare: q == 2)
         }
         runMats[m, default: 0] += n
         feedAdd("\(m.icon) \(m.name) ×\(n)")
@@ -136,12 +152,20 @@ extension Game {
         let el = Element.allCases[Int.random(in: 0..<Element.allCases.count)]
         var g = Gear.make(slot, tier: areaIdx, rarity: Gear.rollRarity(Gear.shifted(w, level: level)), element: el)
         g.iv = Int.random(in: 0...100)
+        if let o = dropOrigin { spawnDrop(.gear(g), from: o); return }
+        collectGear(g, quiet: false, announce: true)
+    }
+
+    func collectGear(_ g: Gear, quiet: Bool, announce: Bool) {
+        if let d = g.def { collectUnique(g, d, quiet: quiet, announce: announce); return }
         pro.addGear(g)
         runGear.append(g)
-        showGot(icon: gearIconName(uid: g.uid, slot: g.slot.rawValue, tier: g.tier, element: g.element.rawValue), name: g.name, sub: "\(g.rarityName)　\(g.slot.name)　個体値\(g.ivRank)", color: g.color, n: 1, rare: g.rarity >= 3, gear: true)
+        if !quiet {
+            showGot(icon: gearIconName(uid: g.uid, slot: g.slot.rawValue, tier: g.tier, element: g.element.rawValue), name: g.name, sub: "\(g.rarityName)　\(g.slot.name)　個体値\(g.ivRank)", color: g.color, n: 1, rare: g.rarity >= 3, gear: true)
+            popup("装備入手！", player.simdPosition, g.uiColor, 1.3)
+        }
         feedAdd("［\(g.slot.name)］\(g.name)【\(g.rarityName)】入手！", g.color)
-        popup("装備入手！", player.simdPosition, g.uiColor, 1.3)
-        if g.rarity >= 4 {
+        if announce && g.rarity >= 4 {
             showBanner("★ \(g.rarityName) ★", g.name)
             pillar(player.simdPosition, g.uiColor, 12, 0.9)
             screenFlash(Color(g.uiColor).opacity(0.3))
@@ -165,15 +189,26 @@ extension Game {
     func grantUnique(_ d: UniqueDef) {
         var g = Gear.unique(d)
         g.iv = Int.random(in: 0...100)
+        if let o = dropOrigin { spawnDrop(.gear(g), from: o); return }
+        collectUnique(g, d, quiet: false, announce: true)
+    }
+
+    func collectUnique(_ g: Gear, _ d: UniqueDef, quiet: Bool, announce: Bool) {
         let first = !pro.uniques.contains(d.id)
         pro.addGear(g)
         if first { pro.uniques.append(d.id) } else { pro.souls += 10 }
         runGear.append(g)
-        showGot(icon: gearIconName(uid: g.uid, slot: g.slot.rawValue, tier: g.tier, element: g.element.rawValue), name: g.name, sub: "\(g.rarityName)　\(g.slot.name)　個体値\(g.ivRank)", color: g.color, n: 1, rare: g.rarity >= 3, gear: true)
+        if !quiet {
+            showGot(icon: gearIconName(uid: g.uid, slot: g.slot.rawValue, tier: g.tier, element: g.element.rawValue), name: g.name, sub: "\(g.rarityName)　\(g.slot.name)　個体値\(g.ivRank)", color: g.color, n: 1, rare: g.rarity >= 3, gear: true)
+            say("【\(d.name)】を手に入れた！ \(first ? "（初入手！）" : "（所持済み：魂片+10）")")
+        }
+        feedAdd("💎 \(d.name)", g.color)
+        if announce { uniqueFX(d) }
+    }
+
+    func uniqueFX(_ d: UniqueDef) {
         let p = player.simdPosition
         showBanner("★ 神話級 ★", d.name)
-        say("【\(d.name)】を手に入れた！ \(first ? "（初入手！）" : "（所持済み：魂片+10）")")
-        feedAdd("💎 \(d.name)", g.color)
         screenFlash(Color.pink.opacity(0.45))
         hitStop = 0.2
         shake = 0.9
@@ -208,6 +243,8 @@ extension Game {
     func kill(_ f: Foe) {
         let p = f.pos
         if f.noLoot { f.node.removeFromParentNode(); return }
+        dropOrigin = p
+        defer { dropOrigin = nil }
         deathFX(f)
         f.node.removeFromParentNode()
         kills += 1
@@ -255,8 +292,7 @@ extension Game {
         give(.essence, 1 + (depth >= 2 ? 1 : 0))
         give(.core, 2)
         let cn = depth >= 1 && Float.random(in: 0..<1) < 0.25 ? 2 : 1
-        pro.cores["\(areaIdx)"] = pro.coreCount(areaIdx) + cn
-        showGot(icon: "gem", name: coreName(areaIdx), sub: "ボス限定素材", color: .pink, n: cn, rare: true)
+        spawnDrop(.core(areaIdx, cn), from: dropOrigin ?? f.pos)
         addGold(Int(200 * Float(areaIdx + 1) * (1 + Float(depth) * 0.3)))
         let s = 6 + areaIdx * 3 + depth * 2
         pro.souls += s
@@ -283,7 +319,13 @@ extension Game {
         shake = 0.8
         say("守護者を討ち取った！")
         pro.save()
-        after(2.0) { if self.phase == .play && self.bossDone { self.phase = .win } }
+        after(2.0) {
+            if self.phase == .play && self.bossDone {
+                self.winPending = true
+                self.winWait = 0
+                self.say("ドロップを拾おう！ 拾い終えると探索結果へ進みます")
+            }
+        }
     }
 
     // MARK: 謎解き（毎回ランダム・失敗しても進行不能にならない）
@@ -451,6 +493,7 @@ extension Game {
                 hp = 1; invuln = 3          // ボスと相打ちでも勝利扱い
             } else {
                 hp = 0
+                flushDrops()
                 if pro.bestDPS < bestDPS { pro.bestDPS = bestDPS }
                 pro.save()
                 phase = .lose
@@ -543,3 +586,272 @@ extension Game {
 func gradeName(_ q: Int) -> String { ["", "上質な", "極上の"][q] }
 func gradeColor(_ q: Int) -> Color { [Color.white, Color.cyan, Color.orange][q] }
 func coreName(_ area: Int) -> String { "\(Area.all[area].boss.name)の王核" }
+
+// MARK: - 床ドロップ（倒した敵・壊した物から飛び出して床に落ちる。近づいて拾う）
+
+enum DropPayload {
+    case coin(Int)
+    case mat(Mat, Int, Int)     // 素材・品質(0〜2)・個数
+    case core(Int, Int)         // 守護者の王核（エリア・個数）
+    case gear(Gear)
+}
+
+final class Drop {
+    let id = UUID()
+    let node: SCNNode
+    let payload: DropPayload
+    var age: Float = 0
+    let landT: Float = 0.6
+    var collecting = false
+    init(node: SCNNode, payload: DropPayload) { self.node = node; self.payload = payload }
+}
+
+/// 近くのドロップを知らせるカード用の情報
+struct DropInfo: Equatable {
+    var id: UUID
+    var iconSet: Int            // 0 装備アイコン / 1 汎用アイコン
+    var icon: String
+    var name: String
+    var sub: String
+    var detail: String
+    var color: Color
+    var rarity: Int
+    var pickable: Bool
+}
+
+extension Game {
+    func spawnDrop(_ pl: DropPayload, from o: SIMD3<Float>) {
+        let (node, tint) = makeDropNode(pl)
+        // 他のドロップと重ならない着地点
+        var land = clampArena(o + rnd(2.2))
+        for _ in 0..<10 {
+            let a = Float.random(in: 0..<(2 * Float.pi))
+            let r = Float.random(in: 0.9...2.5)
+            let cand = clampArena(SIMD3<Float>(o.x + cos(a) * r, 0, o.z + sin(a) * r))
+            if drops.allSatisfy({ dist2($0.node.simdPosition, cand) > 0.95 }) { land = cand; break }
+        }
+        land.y = 0
+        let landPos = land
+        let start = SIMD3<Float>(o.x, 0.9, o.z)
+        let endYaw = Float.random(in: -0.5...0.5)
+        let h = Float.random(in: 1.4...2.2)
+        let dur: Double = 0.6
+        node.simdPosition = start
+        scene.rootNode.addChildNode(node)
+        node.runAction(.customAction(duration: dur) { n, t in
+            let k = Float(t / CGFloat(dur))
+            n.simdPosition = SIMD3<Float>(start.x + (landPos.x - start.x) * k,
+                                          start.y * (1 - k) + 4 * h * k * (1 - k),
+                                          start.z + (landPos.z - start.z) * k)
+            n.simdEulerAngles.y = endYaw + (1 - k) * 9
+            if k >= 0.999 { n.simdPosition = landPos; n.simdEulerAngles.y = endYaw }
+        })
+        after(Float(dur)) { self.spark(landPos + SIMD3<Float>(0, 0.15, 0), tint, 8, 0.1, 2) }
+        drops.append(Drop(node: node, payload: pl))
+        announceDrop(pl, at: landPos)
+    }
+
+    /// 高レアのドロップは落ちた瞬間に派手に知らせる
+    func announceDrop(_ pl: DropPayload, at p: SIMD3<Float>) {
+        switch pl {
+        case .gear(let g):
+            if let d = g.def {
+                uniqueFX(d)
+                say("【\(d.name)】がドロップした！ 近づいて拾おう")
+            } else if g.rarity >= 4 {
+                showBanner("★ \(g.rarityName) ★", g.name)
+                pillar(p, g.uiColor, 12, 0.9)
+                screenFlash(Color(g.uiColor).opacity(0.3))
+            }
+        case .core:
+            pillar(p, UIColor.systemPink, 10, 0.9)
+            Sound.shared.play(.level)
+        default:
+            break
+        }
+    }
+
+    /// 床に置く見た目：ドット絵を一定の厚みで重ね、床に転がっているように見せる
+    func makeDropNode(_ pl: DropPayload) -> (SCNNode, UIColor) {
+        var tex: UIImage?
+        var size: CGFloat = 0.9
+        var tint = UIColor.white
+        var layers = 7
+        var beam: CGFloat = 0
+        var sparkle = false
+        switch pl {
+        case .coin:
+            tex = dropUIImage(.coins); size = 0.62; tint = UIColor.systemYellow; layers = 4
+        case .mat(let m, let q, _):
+            tex = IconUIImage(matIcon(m)); size = 0.72; layers = 5
+            tint = [UIColor.white, UIColor.cyan, UIColor.orange][min(max(q, 0), 2)]
+            beam = q == 2 ? 2.2 : q == 1 ? 1.3 : 0
+            sparkle = q == 2
+        case .core:
+            tex = IconUIImage("gem"); size = 0.95; tint = UIColor.systemPink; layers = 6; beam = 3.4; sparkle = true
+        case .gear(let g):
+            tex = GearIconUIImage(gearIconName(uid: g.uid, slot: g.slot.rawValue, tier: g.tier, element: g.element.rawValue))
+            size = 1.0; tint = g.uiColor
+            beam = [0, 0, 1.6, 2.4, 3.2, 4.2][min(g.rarity, 5)]
+            sparkle = g.rarity >= 3
+            if g.uid != nil { beam = 5; sparkle = true }
+        }
+        let n = SCNNode()
+        // 影
+        let sh = cyl(size * 0.5, 0.005)
+        sh.firstMaterial?.diffuse.contents = UIColor.black
+        sh.firstMaterial?.lightingModel = .constant
+        let shn = SCNNode(geometry: sh)
+        shn.opacity = 0.4
+        shn.simdPosition = SIMD3<Float>(0, 0.012, 0)
+        n.addChildNode(shn)
+        // 厚み（下の層ほど暗くして立体感を出す）
+        let step: Float = 0.017
+        for i in 0..<layers {
+            let plane = SCNPlane(width: size, height: size)
+            let m = SCNMaterial()
+            m.diffuse.contents = tex
+            m.diffuse.magnificationFilter = .nearest
+            m.lightingModel = .constant
+            m.isDoubleSided = false
+            let shade = CGFloat(0.25 + 0.75 * Float(i) / Float(max(1, layers - 1)))
+            m.multiply.contents = UIColor(white: shade, alpha: 1)
+            plane.firstMaterial = m
+            let ln = SCNNode(geometry: plane)
+            ln.simdEulerAngles = SIMD3<Float>(-Float.pi / 2, 0, 0)
+            ln.simdPosition = SIMD3<Float>(0, 0.035 + Float(i) * step, 0)
+            n.addChildNode(ln)
+        }
+        // 足元のレア度リング
+        let ring = glow(SCNTorus(ringRadius: size * 0.62, pipeRadius: 0.016), tint, 0, 0.03, 0)
+        ring.runAction(.repeatForever(.sequence([.scale(to: 1.15, duration: 0.8), .scale(to: 0.95, duration: 0.8)])))
+        n.addChildNode(ring)
+        if beam > 0 {
+            let b = glow(cyl(0.1, beam), tint, 0, Float(beam) / 2, 0)
+            b.opacity = 0.28
+            b.geometry?.firstMaterial?.blendMode = .add
+            b.geometry?.firstMaterial?.writesToDepthBuffer = false
+            n.addChildNode(b)
+        }
+        if sparkle {
+            let ps = flameSystem(tint)
+            ps.birthRate = 6
+            n.addParticleSystem(ps)
+        }
+        return (n, tint)
+    }
+
+    func dropInfo(_ d: Drop, pickable: Bool) -> DropInfo? {
+        switch d.payload {
+        case .gear(let g):
+            let name = g.def?.name ?? g.name
+            return DropInfo(id: d.id, iconSet: 0,
+                            icon: gearIconName(uid: g.uid, slot: g.slot.rawValue, tier: g.tier, element: g.element.rawValue),
+                            name: name, sub: "\(g.rarityName)　\(g.slot.name)　Tier\(g.tier + 1)",
+                            detail: g.ivText, color: g.color, rarity: g.rarity, pickable: pickable)
+        case .core(let a, let n):
+            return DropInfo(id: d.id, iconSet: 1, icon: "gem", name: coreName(a) + (n > 1 ? " ×\(n)" : ""),
+                            sub: "ボス限定素材", detail: "", color: Color.pink, rarity: 4, pickable: false)
+        default:
+            return nil
+        }
+    }
+
+    func updateDrops(_ dt: Float) {
+        if winPending {
+            winWait += dt
+            if drops.isEmpty || winWait > 25 {
+                winPending = false
+                flushDrops()
+                phase = .win
+                return
+            }
+        }
+        if drops.isEmpty {
+            if nearDrop != nil { nearDrop = nil }
+            return
+        }
+        let p = player.simdPosition
+        var best: Drop?
+        var bd: Float = 99
+        for d in drops where !d.collecting {
+            d.age += dt
+            guard d.age >= d.landT else { continue }
+            let pos = d.node.simdPosition
+            let dist = dist2(pos, p)
+            switch d.payload {
+            case .coin, .mat:
+                // 近づくと吸い寄せられて自動回収
+                if dist < 3.0 {
+                    let dir = dirTo(pos, p)
+                    let sp: Float = 4 + (3.0 - dist) * 5
+                    var np = pos + dir * sp * dt
+                    np.y = min(np.y + dt * 2.5, 0.6)
+                    d.node.simdPosition = np
+                    if dist < 0.8 { collect(d) }
+                }
+            case .core:
+                if dist < 1.4 { collect(d) } else if dist < 3.4 && dist < bd { best = d; bd = dist }
+            case .gear:
+                if dist < 3.4 && dist < bd { best = d; bd = dist }
+            }
+        }
+        var info: DropInfo? = nil
+        if let d = best { info = dropInfo(d, pickable: bd < 1.9) }
+        if info != nearDrop { nearDrop = info }
+    }
+
+    /// 「拾う」ボタン：足元の装備を拾う
+    func pickupNear() {
+        let p = player.simdPosition
+        var best: Drop?
+        var bd: Float = 1.95
+        for d in drops where !d.collecting && d.age >= d.landT {
+            if case .gear = d.payload {
+                let dd = dist2(d.node.simdPosition, p)
+                if dd < bd { bd = dd; best = d }
+            }
+        }
+        if let d = best { collect(d) }
+    }
+
+    func collect(_ d: Drop, quiet: Bool = false) {
+        guard !d.collecting else { return }
+        d.collecting = true
+        drops.removeAll { $0 === d }
+        let n = d.node
+        if quiet {
+            n.removeFromParentNode()
+        } else {
+            let t = player.simdPosition + SIMD3<Float>(0, 1.0, 0)
+            n.runAction(.sequence([
+                .group([.move(to: SCNVector3(t.x, t.y, t.z), duration: 0.2), .scale(to: 0.2, duration: 0.2)]),
+                .removeFromParentNode()
+            ]))
+            Sound.shared.play(.button)
+        }
+        switch d.payload {
+        case .coin(let v):
+            collectCoin(v)
+        case .mat(let m, let q, let c):
+            collectMat(m, q, c, quiet: quiet)
+        case .core(let a, let c):
+            pro.cores["\(a)"] = pro.coreCount(a) + c
+            if !quiet { showGot(icon: "gem", name: coreName(a), sub: "ボス限定素材", color: .pink, n: c, rare: true) }
+            feedAdd("💎 \(coreName(a)) ×\(c)", Color.pink)
+        case .gear(let g):
+            collectGear(g, quiet: quiet, announce: false)
+        }
+        if drops.isEmpty && nearDrop != nil { nearDrop = nil }
+    }
+
+    /// 部屋移動・探索終了・敗北のときは、床に残ったものを自動で回収する（取り逃しでロストしない）
+    func flushDrops() {
+        let all = drops
+        guard !all.isEmpty else { nearDrop = nil; return }
+        for d in all { collect(d, quiet: true) }
+        drops = []
+        nearDrop = nil
+        feedAdd("床に残ったドロップを回収した（\(all.count)個）", Color.gray)
+    }
+}
