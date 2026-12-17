@@ -340,7 +340,7 @@ func foeModel2(_ k: Kind, _ tint: UIColor) -> SCNNode {
         body.addChildNode(glow(box(1.1, 0.07, 0.05), UIColor.yellow, 0, 1.9, 0.41))
         for i in 0..<5 {
             let x = Float(i) * 0.3 - 0.6
-            body.addChildNode(glow(cone(0, 0.1, 0.6 + Float(i % 2) * 0.3), UIColor.yellow, x, 3.3, 0))
+            body.addChildNode(glow(cone(0, 0.1, 0.6 + CGFloat(i % 2) * 0.3), UIColor.yellow, x, 3.3, 0))
         }
         body.addChildNode(part(box(1.4, 1.8, 0.08), UIColor(red: 0.3, green: 0.1, blue: 0.5, alpha: 1), 0, 1.4, -0.5))
         for i in 0..<3 {
