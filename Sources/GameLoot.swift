@@ -119,6 +119,7 @@ extension Game {
         guard n > 0 else { return }
         pro.add(m, n)
         runMats[m, default: 0] += n
+        showGot(icon: matIcon(m), name: m.name, sub: "素材", color: .white, n: n, rare: false)
         feedAdd("\(m.icon) \(m.name) ×\(n)")
     }
 
@@ -128,6 +129,7 @@ extension Game {
         let g = Gear.make(slot, tier: areaIdx, rarity: Gear.rollRarity(Gear.shifted(w, level: level)), element: el)
         pro.addGear(g)
         runGear.append(g)
+        showGot(icon: gearIconName(uid: g.uid, slot: g.slot.rawValue, tier: g.tier, element: g.element.rawValue), name: g.name, sub: "\(g.rarityName)　\(g.slot.name)", color: g.color, n: 1, rare: g.rarity >= 3, gear: true)
         feedAdd("［\(g.slot.name)］\(g.name)【\(g.rarityName)】入手！", g.color)
         popup("装備入手！", player.simdPosition, g.uiColor, 1.3)
         if g.rarity >= 4 {
@@ -157,6 +159,7 @@ extension Game {
         pro.addGear(g)
         if first { pro.uniques.append(d.id) } else { pro.souls += 10 }
         runGear.append(g)
+        showGot(icon: gearIconName(uid: g.uid, slot: g.slot.rawValue, tier: g.tier, element: g.element.rawValue), name: g.name, sub: "\(g.rarityName)　\(g.slot.name)", color: g.color, n: 1, rare: g.rarity >= 3, gear: true)
         let p = player.simdPosition
         showBanner("★ 神話級 ★", d.name)
         say("【\(d.name)】を手に入れた！ \(first ? "（初入手！）" : "（所持済み：魂片+10）")")
@@ -490,5 +493,36 @@ extension Game {
         if abs(ca - cdArt) > 0.01 { cdArt = ca }
         if abs(cr - cdRoll) > 0.01 { cdRoll = cr }
         if let first = feed.first, time - first.t > 5 { feed.removeAll { time - $0.t > 5 } }
+    }
+}
+
+struct GotItem: Identifiable {
+    let id = UUID()
+    let icon: String
+    let name: String
+    let sub: String
+    let color: Color
+    var n: Int
+    let rare: Bool
+    var gear = false
+    var stamp = 0
+}
+
+extension Game {
+    /// 画面中央寄りに大きく出す。同じ素材はまとめて数を足す
+    func showGot(icon: String, name: String, sub: String, color: Color, n: Int, rare: Bool, gear: Bool = false) {
+        var item = GotItem(icon: icon, name: name, sub: sub, color: color, n: n, rare: rare, gear: gear)
+        if !gear, let i = got.firstIndex(where: { $0.name == name }) {
+            item.n += got[i].n
+            got.remove(at: i)
+        }
+        got.append(item)
+        if got.count > 3 { got.removeFirst() }
+        if rare { Sound.shared.play(.level) }
+        let id = item.id
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: rare ? 3_500_000_000 : 2_000_000_000)
+            self?.got.removeAll { $0.id == id }
+        }
     }
 }

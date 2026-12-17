@@ -152,6 +152,7 @@ struct PlayView: View {
         ZStack {
             SceneHolder(game: game).ignoresSafeArea()
             hud
+        .overlay { GotStack(items: game.got).offset(y: -20) }
             PlayControls(game: game)
             Rectangle().fill(game.flashColor ?? Color.clear).ignoresSafeArea().allowsHitTesting(false)
                 .animation(.easeOut(duration: 0.2), value: game.flashColor != nil)
@@ -593,7 +594,7 @@ struct InventoryView: View {
                 HStack(spacing: 3) {
                     ForEach(Slot.allCases, id: \.self) { sl in
                         let g = game.pro.equipped(sl)
-                        Button { sel = g?.id } label: {
+                        Button { sel = g?.id; filter = sl.rawValue + 1 } label: {
                             VStack(spacing: 1) {
                                 if let g = g {
                                     GearIconImage(gearIconName(uid: g.uid, slot: g.slot.rawValue, tier: g.tier, element: g.element.rawValue), 40)
@@ -603,14 +604,20 @@ struct InventoryView: View {
                                     GearIconImage(gearSlotIconName(part: sl.part), 40).opacity(0.5)
                                 }
                                 RText(g?.name ?? "なし").font(.system(size: 8)).lineLimit(1).foregroundStyle(g?.color ?? Color.gray)
-                            }.frame(maxWidth: .infinity).card(Color.white.opacity(0.08))
+                            }.frame(maxWidth: .infinity).card(filter == sl.rawValue + 1 ? gold.opacity(0.35) : Color.white.opacity(0.08))
                         }.buttonStyle(PressStyle()).foregroundStyle(.white)
+                        .dropDestination(for: String.self) { ids, _ in
+                            guard let g = game.pro.gear.first(where: { $0.id.uuidString == ids.first }), g.slot == sl else { return false }
+                            game.pro.equip(g); sel = g.id; filter = sl.rawValue + 1
+                            Sound.shared.play(.button)
+                            return true
+                        }
                     }
                 }
-                Picker("", selection: $filter) {
-                    RText("全て").tag(0); RText("武器").tag(1)
-                    ForEach(Slot.allCases.dropFirst(), id: \.self) { sl in RText(sl.name).tag(sl.rawValue + 1) }
-                }.pickerStyle(.segmented)
+                HStack {
+                    Text(verbatim: filter == 0 ? "上の部位を押すと一覧を絞れます" : "\(Slot(rawValue: filter - 1)?.name ?? "")の一覧　長押しで上の枠へドラッグ").font(.caption2.bold()).foregroundStyle(gold)
+                    if filter != 0 { Button("全部位") { filter = 0 }.font(.caption2) }
+                }
                 HStack {
                     RText("所持 \(game.pro.gear.count)/150").font(.caption2)
                     Spacer()
@@ -624,6 +631,7 @@ struct InventoryView: View {
                         ForEach(list) { g in
                             Button { sel = g.id } label: { gearCell(g, selected: sel == g.id, equipped: game.pro.isEquipped(g)) }
                                 .buttonStyle(PressStyle())
+                                .draggable(g.id.uuidString) { gearCell(g, selected: true, equipped: false) }
                         }
                     }
                 }
@@ -651,6 +659,7 @@ struct InventoryView: View {
                             RText(diff >= 0 ? "▲ +\(Int(diff))" : "▼ \(Int(diff))").font(.caption.bold()).foregroundStyle(diff >= 0 ? Color.green : Color.red)
                         }
                     }
+                    if !game.pro.isEquipped(g) { CompareView(game: game, g: g) }
                     ForEach(g.affixes.indices, id: \.self) { i in
                         RText("・\(g.affixes[i].stat.name) +\(fmt(g.affixes[i].value))%").font(.caption2)
                     }
@@ -694,50 +703,12 @@ struct ForgeView: View {
         VStack(spacing: 6) {
             Picker("", selection: $mode) { RText("制作").tag(0); RText("強化・錬成").tag(1) }.pickerStyle(.segmented)
             if mode == 0 { craft } else { tune }
-            if let m = made { GearShowcase(g: m) }
-                if !result.isEmpty { RText(result).font(.caption).foregroundStyle(gold) }
+            if mode == 1, let m = made { GearShowcase(g: m) }
+                if mode == 1, !result.isEmpty { RText(result).font(.caption).foregroundStyle(gold) }
         }
     }
 
-    var craft: some View {
-        let sl = Slot(rawValue: slot) ?? .weapon
-        let el = sl == .weapon ? (Element(rawValue: element) ?? .plain) : Element.plain
-        let t = min(tier, game.pro.tierMax)
-        let r = Progress.recipe(sl, t, el, fine: fine)
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 8) {
-                head("装備制作")
-                Picker("", selection: $slot) { ForEach(Slot.allCases, id: \.self) { s in RText(s.name).tag(s.rawValue) } }.pickerStyle(.segmented)
-                Picker("", selection: $tier) {
-                    ForEach(0..<Area.all.count, id: \.self) { i in RText(i <= game.pro.tierMax ? "T\(i + 1)" : "未").tag(i) }
-                }.pickerStyle(.segmented)
-                RText("素材ランク：\(Area.all[t].name)（\(Area.all[t].ore.icon)\(Area.all[t].ore.name)）").font(.caption2).foregroundStyle(.secondary)
-                if sl == .weapon {
-                    Picker("", selection: $element) { ForEach(Element.allCases, id: \.self) { e in RText("属性 \(e.name)").tag(e.rawValue) } }.pickerStyle(.segmented)
-                }
-                Toggle("上質な制作（希少以上が出やすい・精髄と魔核を追加消費）", isOn: $fine).font(.caption)
-                HStack(spacing: 8) {
-                    ForEach(r.mats.indices, id: \.self) { i in
-                        let m = r.mats[i]
-                        RText("\(m.0.icon)\(m.0.name) \(game.pro.count(m.0))/\(m.1)")
-                            .font(.caption2).foregroundStyle(game.pro.count(m.0) >= m.1 ? Color.green : Color.red)
-                    }
-                    RText("🪙 \(game.pro.gold)/\(r.gold)").font(.caption2).foregroundStyle(game.pro.gold >= r.gold ? Color.green : Color.red)
-                }
-                Button("制作する") {
-                    if let g = game.pro.craft(sl, t, el, fine: fine) {
-                        made = g
-                        result = "［\(g.slot.name)］\(g.name)【\(g.rarityName)】を制作！ \(g.mainText)　\(g.affixText)　\(g.skillList.map { "◆" + $0.name }.joined(separator: " "))"
-                    }
-                }.buttonStyle(.borderedProminent).tint(gold).foregroundStyle(.black).disabled(!game.pro.canPay(r))
-                head("回復薬")
-                HStack {
-                    RText("💧粘液×2 + 🪙20 → 🧪1個（所持 \(game.pro.potions)）").font(.caption2)
-                    Button("調合") { game.pro.brew() }.buttonStyle(.bordered).disabled(game.pro.gold < 20 || game.pro.count(.slime) < 2)
-                }
-            }
-        }
-    }
+    var craft: some View { AnvilView(game: game) }
 
     var tune: some View {
         let list = game.pro.gear.sorted { $0.score > $1.score }
@@ -1224,5 +1195,218 @@ struct TitleView: View {
             Sound.shared.bgm(-1)
             withAnimation(.easeInOut(duration: 1.2).repeatForever()) { glow = true }
         }
+    }
+}
+
+// MARK: - 装備の性能比較
+
+struct CompareView: View {
+    @ObservedObject var game: Game
+    let g: Gear
+    var body: some View {
+        let job = Job(rawValue: game.pro.job) ?? .sword
+        var p = game.pro
+        p.equip(g)
+        let a = game.pro.stats(), b = p.stats()
+        let rows: [(String, Float, Float)] = [
+            ("攻撃力", game.pro.power(job, a), p.power(job, b)), ("HP", game.pro.maxHP(job, a), p.maxHP(job, b)),
+            ("防御", a.flatDef, b.flatDef), ("会心", a[.crit], b[.crit]), ("会心威力", a[.critDmg], b[.critDmg])]
+        return VStack(alignment: .leading, spacing: 2) {
+            Text("装備すると").font(.caption2.bold()).foregroundStyle(gold)
+            ForEach(rows.indices, id: \.self) { i in
+                let r = rows[i]
+                let d = Int(r.2) - Int(r.1)
+                HStack {
+                    Text(verbatim: r.0).frame(width: 60, alignment: .leading)
+                    Text(verbatim: "\(Int(r.1)) → \(Int(r.2))")
+                    Spacer()
+                    Text(verbatim: d > 0 ? "▲\(d)" : d < 0 ? "▼\(-d)" : "―")
+                        .foregroundStyle(d > 0 ? Color.green : d < 0 ? Color.red : Color.gray)
+                }.font(.caption2.bold())
+            }
+        }.card()
+    }
+}
+
+// MARK: - 鍛冶台
+
+func matIcon(_ m: Mat) -> String { m == .voidShard ? "mat_void" : "mat_\(m)" }
+
+struct AnvilView: View {
+    @ObservedObject var game: Game
+    @State private var sl = Slot.weapon
+    @State private var tier = 0
+    @State private var element = 0
+    @State private var fine = false
+    @State private var placed: Set<Int> = []
+    @State private var swing = false
+    @State private var forging = false
+    @State private var made: Gear?
+
+    private var el: Element { sl == .weapon ? (Element(rawValue: element) ?? .plain) : .plain }
+    private var recipe: Recipe { Progress.recipe(sl, min(tier, game.pro.tierMax), el, fine: fine) }
+
+    var body: some View {
+        let r = recipe
+        let ready = placed.count == r.mats.count && game.pro.canPay(r)
+        return ZStack {
+            HStack(alignment: .top, spacing: 8) {
+                ScrollView {
+                    VStack(spacing: 4) {
+                        ForEach(Slot.allCases, id: \.self) { s in recipeRow(s) }
+                    }
+                }.frame(width: 190)
+                VStack(spacing: 6) {
+                    HStack {
+                        Picker("", selection: $tier) {
+                            ForEach(0...game.pro.tierMax, id: \.self) { i in Text(verbatim: "T\(i + 1)").tag(i) }
+                        }.pickerStyle(.segmented)
+                        if sl == .weapon {
+                            Picker("属性", selection: $element) { ForEach(Element.allCases, id: \.self) { e in Text(verbatim: e.name).tag(e.rawValue) } }
+                        }
+                        Toggle("上質", isOn: $fine).toggleStyle(.button).font(.caption)
+                    }
+                    bench(r)
+                    HStack {
+                        RText("🪙 \(r.gold)（所持 \(game.pro.gold)）").font(.caption.bold())
+                            .foregroundStyle(game.pro.gold >= r.gold ? Color.green : Color.red)
+                        Spacer()
+                        Button("決定：打つ") { forge() }.buttonStyle(.borderedProminent).tint(gold).foregroundStyle(.black).disabled(!ready || forging)
+                    }
+                    Text("素材（長押しで鍛冶台へドラッグ。タップでも置けます）").font(.caption2).foregroundStyle(.secondary)
+                    tray(r)
+                    HStack {
+                        RText("💧粘液×2 + 🪙20 → 🧪1個（所持 \(game.pro.potions)）").font(.caption2)
+                        Button("調合") { game.pro.brew() }.buttonStyle(.bordered).disabled(game.pro.gold < 20 || game.pro.count(.slime) < 2)
+                    }
+                }
+            }
+            if let g = made {
+                Color.black.opacity(0.8)
+                VStack(spacing: 10) {
+                    Text("完 成").font(.system(size: 30, weight: .black, design: .serif)).foregroundStyle(gold)
+                    GearShowcase(g: g)
+                    RText("\(g.mainText)　\(g.affixText)").font(.callout.bold())
+                    RText(g.skillList.map { "◆" + $0.name }.joined(separator: " ")).font(.caption).foregroundStyle(.orange)
+                    Button("受け取る") { made = nil }.buttonStyle(.borderedProminent).tint(gold).foregroundStyle(.black)
+                }.transition(.scale)
+            }
+        }
+        .onChange(of: tier) { _, _ in placed = [] }
+        .onChange(of: element) { _, _ in placed = [] }
+        .onChange(of: fine) { _, _ in placed = [] }
+    }
+
+    private func recipeRow(_ s: Slot) -> some View {
+        let t = min(tier, game.pro.tierMax)
+        let e = s == .weapon ? (Element(rawValue: element) ?? .plain) : .plain
+        let r = Progress.recipe(s, t, e, fine: fine)
+        let ok = game.pro.canPay(r)
+        return Button { sl = s; placed = [] } label: {
+            HStack(spacing: 6) {
+                GearIconImage(gearIconName(uid: nil, slot: s.rawValue, tier: t, element: e.rawValue), 34)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(verbatim: Gear.bases[s.rawValue][t]).font(.caption.bold()).lineLimit(1)
+                    Text(ok ? "制作できる" : "素材不足").font(.system(size: 9, weight: .bold)).foregroundStyle(ok ? Color.green : Color.gray)
+                }
+                Spacer(minLength: 0)
+            }.card(sl == s ? gold.opacity(0.35) : Color.white.opacity(0.07))
+        }.buttonStyle(PressStyle()).foregroundStyle(.white)
+    }
+
+    private func bench(_ r: Recipe) -> some View {
+        ZStack(alignment: .topTrailing) {
+            HStack(spacing: 8) {
+                ForEach(r.mats.indices, id: \.self) { i in
+                    let m = r.mats[i]
+                    let have = game.pro.count(m.0)
+                    VStack(spacing: 2) {
+                        IconImage(matIcon(m.0), 40).saturation(placed.contains(i) ? 1 : 0).opacity(placed.contains(i) ? 1 : 0.35)
+                        Text(verbatim: m.0.name).font(.system(size: 9)).lineLimit(1)
+                        Text(verbatim: have >= m.1 ? "\(have)/\(m.1)" : "あと\(m.1 - have)").font(.caption2.bold())
+                            .foregroundStyle(have >= m.1 ? Color.green : Color.red)
+                    }.frame(minWidth: 52).padding(4)
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(placed.contains(i) ? gold : Color.gray, style: StrokeStyle(lineWidth: 2, dash: placed.contains(i) ? [] : [4])))
+                }
+            }.frame(maxWidth: .infinity, minHeight: 96)
+            IconImage("menu_smith", 46)
+                .rotationEffect(.degrees(swing ? 45 : -50), anchor: .bottomLeading)
+                .opacity(forging ? 1 : 0.4)
+        }
+        .padding(6)
+        .background(LinearGradient(colors: forging && swing ? [.orange, .red.opacity(0.6)] : [Color(white: 0.28), Color(white: 0.1)], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(gold, lineWidth: 2))
+        .dropDestination(for: String.self) { ids, _ in place(ids.first ?? "") }
+    }
+
+    private func tray(_ r: Recipe) -> some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 6) {
+                ForEach(Mat.allCases.filter { game.pro.count($0) > 0 }, id: \.self) { m in
+                    let need = r.mats.contains { $0.0 == m }
+                    VStack(spacing: 1) {
+                        IconImage(matIcon(m), 34)
+                        Text(verbatim: "×\(game.pro.count(m))").font(.caption2.bold())
+                    }
+                    .card(need ? gold.opacity(0.3) : Color.white.opacity(0.05))
+                    .opacity(need ? 1 : 0.45)
+                    .draggable("\(m)")
+                    .onTapGesture { _ = place("\(m)") }
+                }
+            }
+        }
+    }
+
+    private func place(_ id: String) -> Bool {
+        let r = recipe
+        guard !forging, let i = r.mats.firstIndex(where: { "\($0.0)" == id }), game.pro.count(r.mats[i].0) >= r.mats[i].1 else { return false }
+        placed.insert(i)
+        Sound.shared.play(.button)
+        return true
+    }
+
+    private func forge() {
+        forging = true
+        Task { @MainActor in
+            for _ in 0..<3 {
+                withAnimation(.easeIn(duration: 0.14)) { swing = true }
+                try? await Task.sleep(nanoseconds: 150_000_000)
+                Sound.shared.play(.hit)
+                try? await Task.sleep(nanoseconds: 100_000_000)
+                withAnimation(.easeOut(duration: 0.22)) { swing = false }
+                try? await Task.sleep(nanoseconds: 250_000_000)
+            }
+            let g = game.pro.craft(sl, min(tier, game.pro.tierMax), el, fine: fine)
+            forging = false
+            placed = []
+            if g != nil { Sound.shared.play(.level) }
+            withAnimation(.spring()) { made = g }
+        }
+    }
+}
+
+// MARK: - 入手表示
+
+struct GotStack: View {
+    let items: [GotItem]
+    var body: some View {
+        VStack(spacing: 6) {
+            ForEach(items.suffix(3)) { g in
+                HStack(spacing: 10) {
+                    if g.gear { GearIconImage(g.icon, g.rare ? 64 : 48) } else { IconImage(g.icon, 40) }
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(verbatim: g.sub + " を入手").font(.caption2.bold()).foregroundStyle(gold)
+                        Text(verbatim: g.name + (g.n > 1 ? " ×\(g.n)" : "")).font(.system(size: g.rare ? 22 : 18, weight: .black)).foregroundStyle(g.color)
+                    }
+                }
+                .padding(.horizontal, 14).padding(.vertical, 6)
+                .background(Color.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(g.color, lineWidth: g.rare ? 3 : 1))
+                .shadow(color: g.color, radius: g.rare ? 14 : 0)
+                .transition(.scale.combined(with: .opacity))
+            }
+        }
+        .animation(.spring(duration: 0.3), value: items.map { "\($0.id)\($0.n)" })
+        .allowsHitTesting(false)
     }
 }

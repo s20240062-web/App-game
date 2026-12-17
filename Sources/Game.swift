@@ -272,6 +272,7 @@ struct FeedItem: Identifiable {
     var bestDPS = 0
     var runMats: [Mat: Int] = [:]
     var runGear: [Gear] = []
+    @Published var got: [GotItem] = []
     var bannerID = 0
     var flashGen = 0
     var hitStop: Float = 0
