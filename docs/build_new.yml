@@ -1,0 +1,197 @@
+name: build
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: write
+jobs:
+  ipa:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - name: 前提チェック（Sourcesの配置確認）
+        run: |
+          ls Sources/*.swift || { echo "::error::リポジトリ直下に Sources/ フォルダと .swift ファイルがありません"; exit 1; }
+          for f in Game GameAI GameLoot Models Effects Extra Net RPG UI; do
+            test -f "Sources/$f.swift" || { echo "::error::Sources/$f.swift がありません（9ファイル全て必要です）"; exit 1; }
+          done
+          echo "Swiftファイル一覧:"; ls -1 Sources/*.swift
+      - name: アイコン生成
+        run: |
+          python3 - <<'PY'
+          import zlib, struct, os, json, math
+          N = 1024
+          def clamp(v, a=0.0, b=1.0): return a if v < a else b if v > b else v
+          def aa(d): return clamp(0.5 - d)
+          def mix(c1, c2, t): return (c1[0]+(c2[0]-c1[0])*t, c1[1]+(c2[1]-c1[1])*t, c1[2]+(c2[2]-c1[2])*t)
+          def over(base, col, a): return mix(base, col, a)
+          def seg(px, py, ax, ay, bx, by):
+              dx, dy = bx-ax, by-ay
+              t = ((px-ax)*dx + (py-ay)*dy) / (dx*dx + dy*dy)
+              t = 0 if t < 0 else 1 if t > 1 else t
+              return math.hypot(px-(ax+t*dx), py-(ay+t*dy))
+          def poly_inside(px, py, poly):
+              s = 0
+              for i in range(len(poly)):
+                  ax, ay = poly[i]; bx, by = poly[(i+1) % len(poly)]
+                  c = (bx-ax)*(py-ay) - (by-ay)*(px-ax)
+                  if c < 0: s -= 1
+                  elif c > 0: s += 1
+              return abs(s) == len(poly)
+          def poly_edges(px, py, poly):
+              return min(seg(px, py, *poly[i], *poly[(i+1) % len(poly)]) for i in range(len(poly)))
+
+          TL, TR, R, B, L = (398, 262), (626, 262), (742, 450), (512, 832), (282, 450)
+          g1, g2 = (428, 450), (596, 450)
+          tm1, tm2 = (452, 262), (572, 262)
+          outer = [TL, TR, R, B, L]
+          facets = [
+              ([L, TL, g1], (206, 158, 78)),
+              ([TL, TR, g2, g1], (255, 232, 160)),
+              ([TR, R, g2], (236, 192, 108)),
+              ([L, g1, B], (168, 120, 46)),
+              ([g1, g2, B], (226, 180, 94)),
+              ([g2, R, B], (132, 92, 36)),
+          ]
+          stars = [(716, 276, 46), (322, 700, 34), (780, 640, 24), (262, 330, 22)]
+          GOLD = (201, 163, 92)
+          rows = []
+          for y in range(N):
+              row = bytearray(b'\0')
+              for x in range(N):
+                  dxc, dyc = x-512, y-512
+                  rr = math.hypot(dxc, dyc)
+                  c = mix((36, 30, 62), (6, 6, 11), clamp(rr/760.0)**0.85)
+                  gx, gy = x-512, y-560
+                  gl = math.exp(-(gx*gx + gy*gy) / (2*240.0*240.0)) * 0.62
+                  c = (c[0]+255*gl*0.9, c[1]+185*gl*0.9, c[2]+80*gl*0.9)
+                  if 372 < rr < 480:
+                      cov = aa(abs(rr-440) - 5)
+                      cov2 = aa(abs(rr-392) - 1.6)
+                      ang = math.atan2(dyc, dxc)
+                      step = math.pi/6
+                      m = ((ang + step/2) % step) - step/2
+                      tick = aa(abs(m)*rr - 5) * aa(abs(rr-462) - 14) if 440 < rr < 480 else 0
+                      c = over(c, GOLD, max(cov, cov2*0.7, tick*0.9))
+                  if 262 <= y <= 832 and 282 <= x <= 742 and poly_inside(x, y, outer):
+                      fc = (200, 160, 80)
+                      for poly, col in facets:
+                          if poly_inside(x, y, poly):
+                              fc = col; break
+                      shade = 1.0 - (y-262)/570.0*0.12
+                      fc = (fc[0]*shade, fc[1]*shade, fc[2]*shade)
+                      e = min(poly_edges(x, y, p) for p, _ in facets)
+                      fc = over(fc, (96, 64, 24), aa(e - 2.2) * 0.85)
+                      rim = poly_edges(x, y, outer)
+                      fc = over(fc, (255, 244, 205), aa(rim - 3) * 0.9)
+                      c = fc
+                  else:
+                      sd = poly_edges(x, y, outer) if (230 < y < 870 and 250 < x < 780) else 99
+                      if sd < 40:
+                          c = over(c, (255, 214, 130), (1-sd/40.0)**2 * 0.28)
+                  for sx, sy, sz in stars:
+                      ddx, ddy = abs(x-sx), abs(y-sy)
+                      if ddx < sz and ddy < sz:
+                          v = math.sqrt(ddx/sz) + math.sqrt(ddy/sz)
+                          if v < 1.0:
+                              c = over(c, (255, 250, 230), clamp((1-v)*2.2))
+                  row += bytes((int(clamp(c[0], 0, 255)), int(clamp(c[1], 0, 255)), int(clamp(c[2], 0, 255))))
+              rows.append(bytes(row))
+          raw = b''.join(rows)
+          def chunk(t, d): return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t+d))
+          p = os.environ.get('ICON_DIR', 'Sources/Assets.xcassets/AppIcon.appiconset/')
+          os.makedirs(p, exist_ok=True)
+          open(p+'icon.png', 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', N, N, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw, 6)) + chunk(b'IEND', b''))
+          json.dump({"images": [{"filename": "icon.png", "idiom": "universal", "platform": "ios", "size": "1024x1024"}], "info": {"version": 1, "author": "xcode"}}, open(p+'Contents.json', 'w'))
+          PY
+      - name: プロジェクト生成
+        run: |
+          XG_VER=2.42.0
+          if curl -fsSL -o xg.zip "https://github.com/yonaskolb/XcodeGen/releases/download/$XG_VER/xcodegen.zip"; then
+            unzip -q xg.zip -d xg
+            XCG=$(find xg -name xcodegen -type f | head -1)
+            chmod +x "$XCG"
+          else
+            echo "::warning::XcodeGen $XG_VER の取得に失敗。brewの最新版を使います"
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+            XCG=xcodegen
+          fi
+          "$XCG" --version
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9')
+          [ -n "$OWNER" ] || OWNER=relickeep
+          BUILD=${{ github.run_number }}
+          cat > project.yml <<EOF
+          name: RelicKeep
+          options:
+            bundleIdPrefix: com.$OWNER
+          targets:
+            RelicKeep:
+              type: application
+              platform: iOS
+              deploymentTarget: "17.0"
+              sources: [Sources]
+              scheme: {}
+              info:
+                path: Info.plist
+                properties:
+                  CFBundleDisplayName: Relic Keep
+                  CFBundleDevelopmentRegion: ja
+                  UILaunchScreen: {}
+                  UIRequiresFullScreen: true
+                  NSLocalNetworkUsageDescription: 近くの相手と対戦・チャットするために使います
+                  NSBonjourServices: ["_relickeep._tcp", "_relickeep._udp"]
+                  UISupportedInterfaceOrientations: [UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+                  UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+              settings:
+                SWIFT_VERSION: "5.0"
+                TARGETED_DEVICE_FAMILY: "1,2"
+                ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+                MARKETING_VERSION: "1.0"
+                CURRENT_PROJECT_VERSION: "$BUILD"
+          EOF
+          "$XCG" generate
+      - name: ビルド
+        run: |
+          set -o pipefail
+          xcodebuild -project RelicKeep.xcodeproj -scheme RelicKeep -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log || {
+            echo "::error::ビルド失敗。Actionsの Artifacts の build-log をダウンロードするか、下の error: の行をコピーしてClaudeに貼ってください"
+            grep "error:" build.log | sort -u | head -60
+            exit 1; }
+      - name: ビルドログを保存
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
+      - name: IPA作成
+        run: |
+          ls build/Build/Products/Release-iphoneos/
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/RelicKeep.app Payload/
+          zip -qr RelicKeep.ipa Payload
+          shasum -a 256 RelicKeep.ipa | cut -d' ' -f1 > sha256.txt
+      - name: IPAを保存
+        uses: actions/upload-artifact@v4
+        with:
+          name: RelicKeep-ipa
+          path: RelicKeep.ipa
+      - name: リリース公開
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v${{ github.run_number }}.${{ github.run_attempt }}"
+          SHA=$(cat sha256.txt)
+          gh release create "$TAG" RelicKeep.ipa \
+            --target "$GITHUB_SHA" --prerelease \
+            --title "Relic Keep $TAG" --notes "SHA256: $SHA"
