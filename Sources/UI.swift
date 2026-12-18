@@ -7,16 +7,7 @@ import MultipeerConnectivity
 struct PanelStyle: ViewModifier {
     private var corner: some View { Rectangle().fill(gold).frame(width: 8, height: 8).rotationEffect(.degrees(45)) }
     func body(content: Content) -> some View {
-        content
-            .padding(10)
-            .background(LinearGradient(colors: [Color(white: 0.14), Color(white: 0.06)], startPoint: .top, endPoint: .bottom).opacity(0.93),
-                        in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(gold.opacity(0.65), lineWidth: 1))
-            .overlay(RoundedRectangle(cornerRadius: 9).stroke(gold.opacity(0.18), lineWidth: 1).padding(3))
-            .overlay(alignment: .topLeading) { corner }
-            .overlay(alignment: .topTrailing) { corner }
-            .overlay(alignment: .bottomLeading) { corner }
-            .overlay(alignment: .bottomTrailing) { corner }
+        content.padding(10).pixelFrameBackground(.panel)
     }
 }
 
@@ -33,9 +24,8 @@ struct PressStyle: ButtonStyle {
 extension View {
     func panel() -> some View { modifier(PanelStyle()) }
     func card(_ c: Color = Color.white.opacity(0.07)) -> some View {
-        self.padding(8)
-            .background(LinearGradient(colors: [c, Color.black.opacity(0.35)], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: 7))
-            .overlay(RoundedRectangle(cornerRadius: 7).stroke(gold.opacity(0.35), lineWidth: 1))
+        self.padding(8).pixelFrameBackground(.listRow)
+            .overlay(c.padding(5).allowsHitTesting(false))
     }
 }
 
@@ -154,7 +144,7 @@ struct PlayView: View {
             hud
         .overlay { GotStack(items: game.got).offset(y: -20) }
             if game.bossFrac > 0 {
-                bossBar.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                bossBar.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).padding(.top, 50).allowsHitTesting(false)
                     .padding(.bottom, 2).allowsHitTesting(false)
             }
             if let info = game.nearDrop {
@@ -595,12 +585,63 @@ struct InventoryView: View {
     @ObservedObject var game: Game
     @State var filter = 0
     @State var sel: UUID?
+    @StateObject var dnd = DnD()
 
-    var body: some View {
+    var body: some View { content.dndRoot(dnd).padding(8).pixelFrameBackground(.panel) }
+
+    private func slotCell(_ sl: Slot) -> some View {
+        let g = game.pro.equipped(sl)
+        return Button { sel = g?.id; filter = sl.rawValue + 1 } label: {
+            VStack(spacing: 1) {
+                if let g = g {
+                    GearIconImage(gearIconName(uid: g.uid, slot: g.slot.rawValue, tier: g.tier, element: g.element.rawValue), 38)
+                } else if sl.rawValue < 3 {
+                    IconImage("slot_" + sl.part, 38).opacity(0.5)
+                } else {
+                    GearIconImage(gearSlotIconName(part: sl.part), 38).opacity(0.5)
+                }
+                RText(g?.name ?? sl.name).font(.system(size: 8)).lineLimit(1).foregroundStyle(g?.color ?? Color.gray)
+            }.frame(width: 54).card(filter == sl.rawValue + 1 ? gold.opacity(0.35) : Color.white.opacity(0.08))
+        }.buttonStyle(PressStyle()).foregroundStyle(.white)
+        .dropZone(dnd, id: "slot\(sl.rawValue)") { p in
+            guard let g = game.pro.gear.first(where: { $0.id.uuidString == p }), g.slot == sl else { return false }
+            game.pro.equip(g); sel = g.id; filter = sl.rawValue + 1
+            return true
+        }
+        .dragSource(dnd, payload: g == nil ? "" : "slot:\(sl.rawValue)", axis: .horizontal) {
+            if let g = g { GearIconImage(gearIconName(uid: g.uid, slot: g.slot.rawValue, tier: g.tier, element: g.element.rawValue), 52) }
+        }
+    }
+
+    private var slotColumn: some View {
+        HStack(alignment: .top, spacing: 4) {
+            VStack(spacing: 3) { ForEach([Slot.head, .armor, .arms, .legs, .feet], id: \.self) { slotCell($0) } }
+            VStack(spacing: 3) { slotCell(.weapon); slotCell(.charm) }
+        }
+    }
+
+    private var artifactRow: some View {
+        HStack(spacing: 6) {
+            ForEach(0..<3, id: \.self) { _ in
+                Text(verbatim: "アーティファクト").font(.system(size: 8)).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 34).pixelFrameBackground(.listRow)
+            }
+        }
+    }
+
+    private func unequip(_ p: String) -> Bool {
+        guard p.hasPrefix("slot:"), let n = Int(p.dropFirst(5)), let s = Slot(rawValue: n) else { return false }
+        game.pro[keyPath: Progress.eqPath(s)] = nil
+        sel = nil
+        return true
+    }
+
+    var content: some View {
         let list = game.pro.gear.filter { filter == 0 || $0.slot.rawValue == filter - 1 }.sorted { $0.score > $1.score }
         let job = Job(rawValue: game.pro.job) ?? .sword
         let s = game.pro.stats()
         return HStack(alignment: .top, spacing: 8) {
+            slotColumn
             VStack(alignment: .leading, spacing: 6) {
                 RText("攻撃力 \(Int(game.pro.power(job, s)))　HP \(Int(game.pro.maxHP(job, s)))　会心 \(fmt(5 + s[.crit]))%　会心威力 +\(fmt(50 + s[.critDmg]))%　属性：\(s.element.name)")
                     .font(.caption2).foregroundStyle(gold)
@@ -608,31 +649,8 @@ struct InventoryView: View {
                     RText(setText(t, game.pro.setCounts[t] ?? 0))
                         .font(.system(size: 10, weight: .bold)).foregroundStyle(gold)
                 }
-                HStack(spacing: 3) {
-                    ForEach(Slot.allCases, id: \.self) { sl in
-                        let g = game.pro.equipped(sl)
-                        Button { sel = g?.id; filter = sl.rawValue + 1 } label: {
-                            VStack(spacing: 1) {
-                                if let g = g {
-                                    GearIconImage(gearIconName(uid: g.uid, slot: g.slot.rawValue, tier: g.tier, element: g.element.rawValue), 40)
-                                } else if sl.rawValue < 3 {
-                                    IconImage("slot_" + sl.part, 40).opacity(0.5)
-                                } else {
-                                    GearIconImage(gearSlotIconName(part: sl.part), 40).opacity(0.5)
-                                }
-                                RText(g?.name ?? "なし").font(.system(size: 8)).lineLimit(1).foregroundStyle(g?.color ?? Color.gray)
-                            }.frame(maxWidth: .infinity).card(filter == sl.rawValue + 1 ? gold.opacity(0.35) : Color.white.opacity(0.08))
-                        }.buttonStyle(PressStyle()).foregroundStyle(.white)
-                        .dropDestination(for: String.self) { ids, _ in
-                            guard let g = game.pro.gear.first(where: { $0.id.uuidString == ids.first }), g.slot == sl else { return false }
-                            game.pro.equip(g); sel = g.id; filter = sl.rawValue + 1
-                            Sound.shared.play(.button)
-                            return true
-                        }
-                    }
-                }
                 HStack {
-                    Text(verbatim: filter == 0 ? "上の部位を押すと一覧を絞れます" : "\(Slot(rawValue: filter - 1)?.name ?? "")の一覧　長押しで上の枠へドラッグ").font(.caption2.bold()).foregroundStyle(gold)
+                    Text(verbatim: filter == 0 ? "左の部位を押すと一覧を絞れます" : "\(Slot(rawValue: filter - 1)?.name ?? "")の一覧　左の枠へドラッグで装備、枠から一覧へドラッグで外す").font(.caption2.bold()).foregroundStyle(gold)
                     if filter != 0 { Button("全部位") { filter = 0 }.font(.caption2) }
                 }
                 HStack {
@@ -648,11 +666,13 @@ struct InventoryView: View {
                         ForEach(list) { g in
                             Button { sel = g.id } label: { gearCell(g, selected: sel == g.id, equipped: game.pro.isEquipped(g)) }
                                 .buttonStyle(PressStyle())
-                                .draggable(g.id.uuidString) { gearCell(g, selected: true, equipped: false) }
+                                .dragSource(dnd, payload: g.id.uuidString, axis: .horizontal) { gearCell(g, selected: true, equipped: false) }
                         }
                     }
                 }
+                artifactRow
             }.frame(maxWidth: .infinity)
+            .dropZone(dnd, id: "list") { unequip($0) }
             detail.frame(width: 250)
         }
     }
@@ -755,7 +775,7 @@ struct ForgeView: View {
                     RText(g.affixText).font(.caption2).foregroundStyle(.secondary)
                     RText(g.skillList.map { "◆" + $0.name }.joined(separator: " ")).font(.caption2).foregroundStyle(Color.orange)
                     Divider()
-                    Button(g.plus >= 10 ? "強化 最大" : "強化 +\(g.plus + 1)　\(ore.icon)\(ec.ore) 🪙\(ec.gold)") {
+                    RButton(g.plus >= 10 ? "強化 最大" : "強化 +\(g.plus + 1)　\(ore.icon)\(ec.ore) 🪙\(ec.gold)") {
                         if game.pro.enhance(g.id) { result = "強化成功！" }
                     }.disabled(g.plus >= 10 || game.pro.gold < ec.gold || game.pro.count(ore) < ec.ore)
                     RButton("能力を再錬成　🪙\(ra.gold) 👁\(ra.souls)") {
@@ -917,12 +937,15 @@ struct DexView: View {
             RText("討伐数に応じて、その敵への与ダメージが +3% / 10・50・150体ごとに上昇する。").font(.caption2).foregroundStyle(.secondary)
             ForEach(Kind.listed, id: \.self) { k in
                 let n = game.pro.kills[k.rawValue] ?? 0
+                HStack(spacing: 8) {
+                    codexIconView(n == 0 ? .unknownEnemy : (k.isBoss ? .boss : .enemy)).frame(width: 44, height: 44)
                 VStack(alignment: .leading, spacing: 2) {
                     RText(n == 0 ? "???" : "\(k.name)　討伐 \(n)　最大到達Lv \(game.pro.maxLv[k.rawValue] ?? 0)　ランク \(game.pro.rank(k))/3（与ダメ+\(game.pro.rank(k) * 3)%）").font(.callout.bold())
                     if n > 0 {
                         RText("弱点：\(k.frail.name)（エリアにより変化）　ドロップ：\(k.drop.map { "\($0.icon)\($0.name)" } ?? "なし")").font(.caption2)
                         RText(k.info).font(.caption2).foregroundStyle(.secondary)
                     }
+                }
                 }.frame(maxWidth: .infinity, alignment: .leading).card()
             }
         }
@@ -933,6 +956,8 @@ struct DexView: View {
             RText("収集 \(game.pro.uniques.count)/\(UniqueDef.all.count)　守護者は10回外すと次で確定（現在 \(game.pro.pity)/9）。周回数が上がるほど出やすい（+50%/周）。").font(.caption2).foregroundStyle(.pink)
             ForEach(UniqueDef.all, id: \.id) { d in
                 let have = game.pro.uniques.contains(d.id)
+                HStack(spacing: 8) {
+                    codexIconView(have ? .equipment : .unknownItem).frame(width: 44, height: 44)
                 VStack(alignment: .leading, spacing: 2) {
                     RText(have ? "★ \(d.name)（\(d.slot.name)）" : "？？？（\(d.slot.name)）").font(.callout.bold()).foregroundStyle(have ? Color.pink : Color.gray)
                     RText("入手：\(d.sourceText)").font(.caption2)
@@ -940,6 +965,7 @@ struct DexView: View {
                         RText(d.skills.map { "◆\($0.name)" }.joined(separator: " ") + "　" + d.affixes.map { "\($0.stat.name)+\(Int($0.value))%" }.joined(separator: " ")).font(.caption2).foregroundStyle(Color.orange)
                         RText("「\(d.flavor)」").font(.caption2).italic().foregroundStyle(.secondary)
                     }
+                }
                 }.frame(maxWidth: .infinity, alignment: .leading).card(have ? Color.pink.opacity(0.12) : Color.white.opacity(0.05))
             }
         }
@@ -1299,7 +1325,10 @@ struct AnvilView: View {
     private var el: Element { sl == .weapon ? (Element(rawValue: element) ?? .plain) : .plain }
     private var recipe: Recipe { Progress.recipe(sl, min(tier, game.pro.tierMax), el, fine: fine) }
 
-    var body: some View {
+    @StateObject private var dnd = DnD()
+    var body: some View { content.dndRoot(dnd).padding(8).pixelFrameBackground(.panel) }
+
+    private var content: some View {
         let r = recipe
         let ready = placed.count == r.mats.count && game.pro.canCraft(r, tier: min(tier, game.pro.tierMax), grade: grade, core: useCore)
         return ZStack {
@@ -1393,10 +1422,14 @@ struct AnvilView: View {
                 .rotationEffect(.degrees(swing ? 45 : -50), anchor: .bottomLeading)
                 .opacity(forging ? 1 : 0.4)
         }
-        .padding(6)
-        .background(LinearGradient(colors: forging && swing ? [.orange, .red.opacity(0.6)] : [Color(white: 0.28), Color(white: 0.1)], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(gold, lineWidth: 2))
-        .dropDestination(for: String.self) { ids, _ in place(ids.first ?? "") }
+        .padding(10)
+        .background(alignment: .bottom) { IconImage("menu_smith", 70).opacity(0.18).offset(y: 6) }
+        .pixelFrameBackground(.panel)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(LinearGradient(colors: [.clear, (forging ? Color.orange : Color.red).opacity(forging && swing ? 0.8 : 0.35)], startPoint: .top, endPoint: .bottom))
+                .frame(height: 16).padding(.horizontal, 8).allowsHitTesting(false)
+        }
+        .dropZone(dnd, id: "bench") { place($0) }
     }
 
     private func tray(_ r: Recipe) -> some View {
@@ -1410,7 +1443,7 @@ struct AnvilView: View {
                     }
                     .card(need ? gold.opacity(0.3) : Color.white.opacity(0.05))
                     .opacity(need ? 1 : 0.45)
-                    .draggable("\(m)")
+                    .dragSource(dnd, payload: "\(m)", axis: .vertical) { IconImage(matIcon(m), 48) }
                     .onTapGesture { _ = place("\(m)") }
                 }
             }
@@ -1468,5 +1501,68 @@ struct GotStack: View {
         }
         .animation(.spring(duration: 0.3), value: items.map { "\($0.id)\($0.n)" })
         .allowsHitTesting(false)
+    }
+}
+
+// MARK: - 長押し不要のドラッグ&ドロップ
+
+@MainActor final class DnD: ObservableObject {
+    @Published var icon: AnyView?
+    @Published var loc = CGPoint.zero
+    var payload: String?
+    var frames: [String: CGRect] = [:]
+    var handlers: [String: (String) -> Bool] = [:]
+    func begin(_ p: String, _ v: AnyView) { guard !p.isEmpty else { return }; payload = p; icon = v }
+    func end() {
+        defer { payload = nil; icon = nil }
+        guard let p = payload else { return }
+        for (id, r) in frames where r.contains(loc) { if handlers[id]?(p) == true { Sound.shared.play(.button); return } }
+    }
+}
+
+struct DropFrames: PreferenceKey {
+    static let defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) { value.merge(nextValue()) { $1 } }
+}
+
+/// 最初の動きが axis の向きならドラッグ開始。直交方向ならスクロールに任せる
+struct DragSource<P: View>: ViewModifier {
+    @ObservedObject var dnd: DnD
+    let payload: String
+    let axis: Axis
+    let preview: () -> P
+    @State private var mode = 0
+    func body(content: Content) -> some View {
+        content.simultaneousGesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
+            .onChanged { v in
+                if mode == 0 {
+                    let horizontal = abs(v.translation.width) > abs(v.translation.height)
+                    mode = horizontal == (axis == .horizontal) ? 1 : 2
+                    if mode == 1 { dnd.begin(payload, AnyView(preview())) }
+                }
+                if mode == 1 { dnd.loc = v.location }
+            }
+            .onEnded { _ in if mode == 1 { dnd.end() }; mode = 0 })
+    }
+}
+
+extension View {
+    func dragSource<P: View>(_ dnd: DnD, payload: String, axis: Axis, @ViewBuilder preview: @escaping () -> P) -> some View {
+        modifier(DragSource(dnd: dnd, payload: payload, axis: axis, preview: preview))
+    }
+    func dropZone(_ dnd: DnD, id: String, _ handler: @escaping (String) -> Bool) -> some View {
+        background(GeometryReader { g in Color.clear.preference(key: DropFrames.self, value: [id: g.frame(in: .global)]) })
+            .onAppear { dnd.handlers[id] = handler }
+    }
+    func dndRoot(_ dnd: DnD) -> some View {
+        onPreferenceChange(DropFrames.self) { dnd.frames = $0 }
+            .overlay {
+                GeometryReader { g in
+                    if let ic = dnd.icon {
+                        ic.frame(width: 56, height: 56).opacity(0.9).allowsHitTesting(false)
+                            .position(x: dnd.loc.x - g.frame(in: .global).minX, y: dnd.loc.y - g.frame(in: .global).minY)
+                    }
+                }
+            }
     }
 }

@@ -1060,6 +1060,7 @@ struct FeedItem: Identifiable {
     func dealt(_ f: Foe, _ d: Float) {
         Sound.shared.play(d >= f.hp ? .kill : .hit)
         f.hp -= d
+        if f.hp > 0 && f.hp < max(0.5, f.full * 0.003) { f.hp = 0 }   // ミリ残りは撃破扱い
         damageF += d
         dpsLog.append((time, d))
         if !f.boss { f.fill.simdScale.x = max(0.001, min(1, f.hp / f.full)) }
