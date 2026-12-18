@@ -81,7 +81,7 @@ struct SkillTreeView: View {
     @State private var scale: CGFloat = 1
     @State private var base: CGFloat = 1
 
-    private func center(_ n: SkillNode) -> CGPoint { CGPoint(x: CGFloat(n.x + 7) * cell + 60, y: CGFloat(n.y + 6) * cell + 60) }
+    private func center(_ n: SkillNode) -> CGPoint { CGPoint(x: CGFloat(n.x + 5) * cell + 60, y: CGFloat(n.y + 3) * cell + 60) }
 
     var body: some View {
         VStack(spacing: 4) {
@@ -91,7 +91,7 @@ struct SkillTreeView: View {
                 RButton("リセット 🪙\(game.pro.resetCost)") { game.pro.resetPerks(); sel = nil }
                     .buttonStyle(.bordered).font(.caption).disabled(game.pro.gold < game.pro.resetCost)
             }
-            ScrollView([.horizontal, .vertical]) { canvas.frame(width: 12 * cell * scale, height: 11 * cell * scale, alignment: .topLeading) }
+            ScrollView([.horizontal, .vertical]) { canvas.frame(width: 10 * cell * scale, height: 8 * cell * scale, alignment: .topLeading) }
                 .gesture(MagnificationGesture().onChanged { scale = min(1.6, max(0.5, base * $0)) }.onEnded { _ in base = scale })
                 .pixelFrameBackground(.panel)
             if let id = sel, let n = SkillTree.node(id) { SkillDetail(game: game, node: n) }
@@ -103,7 +103,7 @@ struct SkillTreeView: View {
             edges
             ForEach(SkillTree.all) { n in nodeView(n).position(center(n)) }
         }
-        .frame(width: 12 * cell, height: 11 * cell, alignment: .topLeading)
+        .frame(width: 10 * cell, height: 8 * cell, alignment: .topLeading)
         .scaleEffect(scale, anchor: .topLeading)
     }
 
@@ -120,7 +120,7 @@ struct SkillTreeView: View {
                     else { ctx.stroke(path, with: .color(Color(white: 0.3)), lineWidth: 3) }
                 }
             }
-        }.frame(width: 12 * cell, height: 11 * cell)
+        }.frame(width: 10 * cell, height: 8 * cell)
     }
 
     private func nodeView(_ n: SkillNode) -> some View {
