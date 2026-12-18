@@ -576,7 +576,7 @@ struct FeedItem: Identifiable {
         let lv = enemyLevel(k, elite)
         let hpv = k.baseHP * pow(1.055, Float(lv - 1)) * (elite ? 3.2 : 1)
         let dmv = k.dmg * pow(1.04, Float(lv - 1)) * (1 + 0.1 * Float(depth)) * (elite ? 1.35 : 1)
-        let f = Foe(k, level: lv, hp: hpv, dmg: dmv, frail: frail, resist: res, elite: elite, area: a)
+        let f = Foe(k, level: lv, hp: hpv * FireNet.shared.hpScale, dmg: dmv * FireNet.shared.dmgScale, frail: frail, resist: res, elite: elite, area: a)
         f.speed *= 1 + min(0.3, Float(lv) * 0.003)
         if elite {
             f.mod = Int.random(in: 1...3)
@@ -841,6 +841,7 @@ struct FeedItem: Identifiable {
     }
 
     func attack() {
+        FireNet.shared.atk += 1
         Sound.shared.play(.attack)
         let p = player.simdPosition
         let speedUp = 1 + stats[.aspd] / 100 + (stats.has(.rapid) ? 0.2 : 0)

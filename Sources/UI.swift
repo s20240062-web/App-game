@@ -164,6 +164,7 @@ struct PlayView: View {
                     .transition(.opacity)
             }
             PlayControls(game: game)
+            FireHUD()
             Rectangle().fill(game.flashColor ?? Color.clear).ignoresSafeArea().allowsHitTesting(false)
                 .animation(.easeOut(duration: 0.2), value: game.flashColor != nil)
             if let b = game.banner { bannerView(b) }
@@ -467,6 +468,7 @@ struct HubView: View {
                     .overlay(RoundedRectangle(cornerRadius: 5).stroke(gold, lineWidth: 1))
             }.foregroundStyle(gold)
             SoundToggle()
+            FireButton(game: game)
         }.padding(.horizontal, 10).padding(.vertical, 5)
             .background(Color.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
     }
