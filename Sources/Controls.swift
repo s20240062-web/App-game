@@ -3,7 +3,7 @@ import SwiftUI
 // MARK: - 操作配置（セーブデータとは別のキーに保存。旧セーブには影響しない）
 
 enum CtlID: String, Codable, CaseIterable {
-    case stick, attack, skill, roll, art, potion, pickup
+    case stick, attack, skill, roll, art, potion, pickup, aim, inventory, af1, af2, af3
 
     var label: String {
         switch self {
@@ -14,6 +14,11 @@ enum CtlID: String, Codable, CaseIterable {
         case .art: return "属性技"
         case .potion: return "回復薬"
         case .pickup: return "拾う"
+        case .aim: return "狙い（弓）"
+        case .inventory: return "持ち物"
+        case .af1: return "アーティファクト1"
+        case .af2: return "アーティファクト2"
+        case .af3: return "アーティファクト3"
         }
     }
     /// 倍率1.0のときの直径
@@ -26,6 +31,9 @@ enum CtlID: String, Codable, CaseIterable {
         case .art: return 72
         case .potion: return 58
         case .pickup: return 82
+        case .aim: return 100
+        case .inventory: return 60
+        case .af1, .af2, .af3: return 62
         }
     }
 }
@@ -53,7 +61,12 @@ struct ControlLayout: Codable, Equatable {
         CtlID.roll.rawValue: CtlItem(x: 0.775, y: 0.53, scale: 1.0, opacity: 0.85),
         CtlID.art.rawValue: CtlItem(x: 0.90, y: 0.45, scale: 1.0, opacity: 0.85),
         CtlID.potion.rawValue: CtlItem(x: 0.60, y: 0.72, scale: 1.0, opacity: 0.85),
-        CtlID.pickup.rawValue: CtlItem(x: 0.62, y: 0.50, scale: 1.0, opacity: 0.95)
+        CtlID.pickup.rawValue: CtlItem(x: 0.62, y: 0.50, scale: 1.0, opacity: 0.95),
+        CtlID.af1.rawValue: CtlItem(x: 0.36, y: 0.90, scale: 1.0, opacity: 0.9),
+        CtlID.af2.rawValue: CtlItem(x: 0.44, y: 0.90, scale: 1.0, opacity: 0.9),
+        CtlID.af3.rawValue: CtlItem(x: 0.52, y: 0.90, scale: 1.0, opacity: 0.9),
+        CtlID.aim.rawValue: CtlItem(x: 0.36, y: 0.80, scale: 0.9, opacity: 0.8),
+        CtlID.inventory.rawValue: CtlItem(x: 0.50, y: 0.12, scale: 1.0, opacity: 0.9)
     ]
 
     func item(_ id: CtlID) -> CtlItem {
@@ -208,7 +221,8 @@ struct StickControl: View {
 struct PlayControls: View {
     @ObservedObject var game: Game
 
-    var body: some View {
+    var body: some View { controlBody.fullScreenCover(isPresented: $game.showInv) { InvOverlay(game: game) } }
+    var controlBody: some View {
         GeometryReader { geo in
             let L = game.ctl
             let W = geo.size.width, H = geo.size.height
@@ -222,6 +236,25 @@ struct PlayControls: View {
                     .allowsHitTesting(game.pro.potions > 0)
                     .opacity(po.opacity)
                     .position(x: po.x * W, y: po.y * H)
+
+                if game.job == .bow {
+                    ArrowCount(n: game.pro.arrows).position(x: L.item(.attack).x * W, y: L.item(.attack).y * H - 76)
+                    let ai = L.item(.aim)
+                    StickControl(d: CtlID.aim.baseSize * CGFloat(ai.scale), floating: false, sens: L.sens, opacity: ai.opacity) { game.aimStick = $0 }
+                        .position(x: ai.x * W, y: ai.y * H)
+                }
+                let iv = L.item(.inventory)
+                TouchPad(down: { game.holdUI = true; game.showInv = true }) { InvPad(size: CtlID.inventory.baseSize * CGFloat(iv.scale)) }
+                    .opacity(iv.opacity).position(x: iv.x * W, y: iv.y * H)
+
+                ForEach(0..<3, id: \.self) { i in
+                    if let a = game.pro.artifact(i), !a.def.passive {
+                        let id = [CtlID.af1, CtlID.af2, CtlID.af3][i]
+                        let it = L.item(id)
+                        TouchPad(down: { game.useArtifact(i) }) { ArtPad(item: a, cd: game.cdArtifact[i], size: id.baseSize * CGFloat(it.scale)) }
+                            .opacity(it.opacity).position(x: it.x * W, y: it.y * H)
+                    }
+                }
 
                 if game.nearDrop?.pickable == true {
                     let pk = L.item(.pickup)
@@ -338,6 +371,12 @@ struct ControlEditorView: View {
             Pad(title: elem.art, size: d, tint: elem.ui, art: .element)
         case .pickup:
             PickupPad(size: d)
+        case .aim:
+            Circle().stroke(Color.white.opacity(0.6), lineWidth: 3).frame(width: d, height: d)
+        case .inventory:
+            InvPad(size: d)
+        case .af1, .af2, .af3:
+            Circle().stroke(Color.yellow, lineWidth: 3).frame(width: d, height: d).overlay(Text("A").bold())
         }
     }
 
@@ -426,5 +465,39 @@ struct ControlEditorView: View {
             Slider(value: value, in: range).tint(gold)
             Text(verbatim: text).font(.caption2.monospacedDigit()).frame(width: 44, alignment: .trailing)
         }
+    }
+}
+
+struct InvPad: View {
+    let size: CGFloat
+    var body: some View {
+        let a = ExtraUIAsset.allCases.first { $0.rawValue.lowercased().contains("inventory") }
+        ZStack {
+            if let a = a { extraUIImageView(a).resizable() } else { Circle().fill(Color.black.opacity(0.5)) }
+        }.frame(width: size, height: size)
+    }
+}
+
+struct ArrowCount: View {
+    let n: Int
+    var body: some View {
+        HStack(spacing: 2) {
+            if let a = ExtraUIAsset.allCases.first(where: { $0.rawValue.lowercased().contains("arrow") }) { extraUIImageView(a).resizable().frame(width: 22, height: 22) }
+            Text(verbatim: "×\(n)").font(.caption.bold()).foregroundStyle(n == 0 ? Color.red : Color.white)
+        }.padding(3).background(Color.black.opacity(0.55), in: Capsule())
+    }
+}
+
+struct InvOverlay: View {
+    @ObservedObject var game: Game
+    var body: some View {
+        VStack(spacing: 4) {
+            HStack {
+                Text("持ち物（ゲームは一時停止中）").font(.caption.bold()).foregroundStyle(gold)
+                Spacer()
+                Button("閉じる") { game.job = Job(rawValue: game.pro.job) ?? .sword; game.holdUI = false; game.showInv = false }.buttonStyle(.bordered)
+            }
+            InventoryView(game: game)
+        }.padding(8).background(Color(white: 0.08).ignoresSafeArea()).foregroundStyle(.white)
     }
 }

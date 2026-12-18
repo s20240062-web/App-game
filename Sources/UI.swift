@@ -495,7 +495,7 @@ struct SortieView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 8))
                         .overlay(RoundedRectangle(cornerRadius: 8).stroke(gold.opacity(0.6), lineWidth: 1.5))
                     }.card()
-                    HStack(spacing: 8) { ForEach(Job.allCases) { j in jobTile(j) } }
+                    Text(verbatim: "武器種：" + (game.pro.equipped(.weapon)?.typeTag ?? "素手")).font(.caption.bold()).foregroundStyle(gold)
                     HStack(spacing: 10) {
                         Button("−") { depth = max(0, depth - 1) }.buttonStyle(.bordered)
                         RText("\(depth + 1)周目").font(.callout.bold())
@@ -586,8 +586,10 @@ struct InventoryView: View {
     @State var filter = 0
     @State var sel: UUID?
     @StateObject var dnd = DnD()
+    @State var artSlot = 0
+    @State var artOpen = false
 
-    var body: some View { content.dndRoot(dnd).padding(8).pixelFrameBackground(.panel) }
+    var body: some View { content.dndRoot(dnd).padding(8).pixelFrameBackground(.panel).sheet(isPresented: $artOpen) { ArtifactSheet(game: game, slot: artSlot) } }
 
     private func slotCell(_ sl: Slot) -> some View {
         let g = game.pro.equipped(sl)
@@ -622,9 +624,18 @@ struct InventoryView: View {
 
     private var artifactRow: some View {
         HStack(spacing: 6) {
-            ForEach(0..<3, id: \.self) { _ in
-                Text(verbatim: "アーティファクト").font(.system(size: 8)).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 34).pixelFrameBackground(.listRow)
+            ForEach(0..<3, id: \.self) { i in
+                Button { artSlot = i; artOpen = true } label: {
+                    VStack(spacing: 0) {
+                        if let a = game.pro.artifact(i) {
+                            artifactIconImage(a.k, size: 34)
+                            Text(verbatim: a.def.name).font(.system(size: 9, weight: .bold)).foregroundStyle(a.color).lineLimit(1)
+                        } else {
+                            Text(verbatim: "＋").font(.title3).foregroundStyle(.gray)
+                            Text(verbatim: "アーティファクト").font(.system(size: 8)).foregroundStyle(.gray)
+                        }
+                    }.frame(maxWidth: .infinity, minHeight: 50).pixelFrameBackground(.listRow)
+                }.buttonStyle(PressStyle())
             }
         }
     }
@@ -632,6 +643,7 @@ struct InventoryView: View {
     private func unequip(_ p: String) -> Bool {
         guard p.hasPrefix("slot:"), let n = Int(p.dropFirst(5)), let s = Slot(rawValue: n) else { return false }
         game.pro[keyPath: Progress.eqPath(s)] = nil
+        if s == .weapon { game.pro.job = 0 }
         sel = nil
         return true
     }
@@ -1153,7 +1165,7 @@ struct GearShowcase: View {
                 .shadow(color: g.color.opacity(0.8), radius: g.rarity >= 3 ? 14 : 4)
             VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: g.name + (g.plus > 0 ? " +\(g.plus)" : "")).font(.system(size: 17, weight: .black, design: .serif)).foregroundStyle(g.color)
-                Text(verbatim: "\(g.rarityName)　\(g.slot.name)").font(.caption.bold())
+                Text(verbatim: "\(g.rarityName)　\(g.slot.name)" + (g.slot == .weapon ? "［\(g.typeTag)］" : "")).font(.caption.bold())
                 Text(verbatim: g.ivText).font(.caption.bold()).foregroundStyle(g.ivValue >= 80 ? Color.yellow : Color.white)
                 if g.uid != nil { Text(verbatim: "ダンジョン限定").font(.caption2.bold()).foregroundStyle(.pink) }
             }
@@ -1217,7 +1229,7 @@ struct DropCard: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 6).fill(Color.black.opacity(0.55))
                 RoundedRectangle(cornerRadius: 6).stroke(info.color, lineWidth: 2)
-                if info.iconSet == 0 { GearIconImage(info.icon, 44) } else { IconImage(info.icon, 44) }
+                if info.iconSet == 0 { GearIconImage(info.icon, 44) } else if info.iconSet == 2, let k = ArtifactKind(rawValue: Int(info.icon) ?? 0) { artifactIconImage(k, size: 44) } else { IconImage(info.icon, 44) }
             }.frame(width: 52, height: 52)
             VStack(alignment: .leading, spacing: 1) {
                 RText(info.name).font(.system(size: 13, weight: .black)).foregroundStyle(info.color).lineLimit(1).minimumScaleFactor(0.7)
@@ -1317,6 +1329,7 @@ struct AnvilView: View {
     @State private var fine = false
     @State private var grade = 0
     @State private var useCore = false
+    @State private var wt = 0
     @State private var placed: Set<Int> = []
     @State private var swing = false
     @State private var forging = false
@@ -1348,6 +1361,7 @@ struct AnvilView: View {
                         }
                         Toggle("上質", isOn: $fine).toggleStyle(.button).font(.caption)
                     }
+                    if sl == .weapon { Picker("武器種", selection: $wt) { ForEach(0..<4, id: \.self) { Text(verbatim: ["剣", "弓", "杖", "聖具"][$0]).tag($0) } }.pickerStyle(.segmented) }
                     HStack {
                         Picker("", selection: $grade) { ForEach(0..<3, id: \.self) { q in Text(verbatim: ["標準素材", "上質素材", "極上素材"][q]).tag(q) } }.pickerStyle(.segmented)
                         Toggle("王核×\(game.pro.coreCount(min(tier, game.pro.tierMax)))", isOn: $useCore).toggleStyle(.button).font(.caption).tint(.pink)
@@ -1469,7 +1483,7 @@ struct AnvilView: View {
                 withAnimation(.easeOut(duration: 0.22)) { swing = false }
                 try? await Task.sleep(nanoseconds: 250_000_000)
             }
-            let g = game.pro.craft(sl, min(tier, game.pro.tierMax), el, fine: fine, grade: grade, core: useCore)
+            let g = game.pro.craft(sl, min(tier, game.pro.tierMax), el, fine: fine, grade: grade, core: useCore, wtype: wt)
             forging = false
             placed = []
             if g != nil { Sound.shared.play(.level) }

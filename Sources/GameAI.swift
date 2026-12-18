@@ -6,9 +6,20 @@ import simd
 
 extension Game {
     func updateFoes(_ dt: Float) {
+        tickArtifacts(dt)
         let p = player.simdPosition
         for f in foes {
             if f.hp <= 0 { continue }
+            if netGuest {
+                if f.flash > 0 { f.flash -= dt; if f.flash <= 0 { setFlash(f.node, nil) } }
+                if let t = f.tgt {
+                    let d = t - f.pos
+                    f.pos += d * min(1, dt * 9)
+                    if simd_length(d) > 0.05 { f.dir = simd_normalize(d); f.node.simdEulerAngles.y = atan2(f.dir.x, f.dir.z) }
+                }
+                f.node.simdPosition = f.pos
+                continue
+            }
             if f.spawnT > 0 { f.spawnT -= dt; continue }
             if f.flash > 0 { f.flash -= dt; if f.flash <= 0 { setFlash(f.node, nil) } }
             if f.burn > 0 {

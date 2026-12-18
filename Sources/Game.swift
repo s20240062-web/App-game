@@ -34,6 +34,8 @@ func clampArena(_ p: SIMD3<Float>) -> SIMD3<Float> {
 }
 
 final class Foe {
+    var nid = 0                       // ネット協力での敵ID（ホストが採番）
+    var tgt: SIMD3<Float>?            // ゲスト側：ホストの位置へ補間
     let node = SCNNode()
     let kind: Kind
     let level: Int
@@ -240,10 +242,20 @@ struct FeedItem: Identifiable {
     var winPending = false
     var winWait: Float = 0
     var stick = CGSize.zero
+    var aimStick = CGSize.zero
+    @Published var cdArtifact: [Float] = [0, 0, 0]
+    var afx: [String: Float] = [:]
+    var afxV: [String: Float] = [:]
+    var lastAtkT: Float = 0
+    var chests: [Chest] = []
+    @Published var showInv = false
+    var aiming: Bool { job == .bow && hypot(aimStick.width, aimStick.height) > 14 }
     var attacking = false
     var job = Job.sword
     var stats = Stats()
     var foes: [Foe] = []
+    var nidCounter = 0
+    var netGuest: Bool { FireNet.shared.roomID != nil && !FireNet.shared.isHost }
     var zones: [Zone] = []
     var shots: [Shot] = []
     var props: [Prop] = []
@@ -382,8 +394,20 @@ struct FeedItem: Identifiable {
     }
 
     func start(job j: Job, area: Int, depth d: Int) {
+        afx = [:]; afxV = [:]; cdArtifact = [0, 0, 0]
+        if !pro.artGiven {
+            pro.artGiven = true
+            let b = ArtifactItem(kind: ArtifactKind.swift_boots.rawValue, iv: 45)   // 加速ブーツは初期入手
+            pro.artifacts.append(b); pro.artSlots[0] = b.id
+        }
+        if let wi = pro.gear.firstIndex(where: { $0.id == pro.eqW }) {
+            if pro.gear[wi].wtype == nil && pro.job != 0 { pro.gear[wi].wtype = pro.job }   // 旧セーブの職業を武器へ引き継ぐ
+            pro.job = pro.gear[wi].wtype ?? 0
+        } else { pro.job = 0 }
+        pro.arrows = max(pro.arrows, 10)
+        chests.forEach { $0.node.removeFromParentNode() }; chests = []
         Sound.shared.bgm(area)
-        job = j
+        job = Job(rawValue: pro.job) ?? j
         areaIdx = min(max(area, 0), Area.all.count - 1)
         depth = max(0, min(d, pro.depth))
         roomNo = 0
@@ -442,7 +466,7 @@ struct FeedItem: Identifiable {
         let tail: String
         switch t {
         case .battle:
-            waves = 2; spawnWave(); scatterBarrels(Int.random(in: 3...5)); tail = "敵を殲滅せよ"
+            waves = 2; spawnWave(); scatterBarrels(Int.random(in: 3...5, using: &envRNG)); tail = "敵を殲滅せよ"
         case .elite:
             waves = 1; spawnElite(); scatterBarrels(2); tail = "精鋭が潜んでいる"
         case .boss:
@@ -578,6 +602,7 @@ struct FeedItem: Identifiable {
         let dmv = k.dmg * pow(1.04, Float(lv - 1)) * (1 + 0.1 * Float(depth)) * (elite ? 1.35 : 1)
         let f = Foe(k, level: lv, hp: hpv * FireNet.shared.hpScale, dmg: dmv * FireNet.shared.dmgScale, frail: frail, resist: res, elite: elite, area: a)
         f.speed *= 1 + min(0.3, Float(lv) * 0.003)
+        nidCounter += 1; f.nid = nidCounter
         if elite {
             f.mod = Int.random(in: 1...3)
             switch f.mod {
@@ -598,8 +623,10 @@ struct FeedItem: Identifiable {
     }
 
     func spawnWave() {
+        if netGuest { return }   // ネット協力の敵はホストが出す
         let a = Area.of(areaIdx)
-        let n = min(10, 3 + areaIdx / 2 + roomNo / 2 + wave)
+        let party = Float(max(0, FireNet.shared.members.count - 1))
+        let n = min(16, Int(Float(min(10, 3 + areaIdx / 2 + roomNo / 2 + wave)) * (1 + 0.35 * party)))
         for _ in 0..<n {
             let k = a.pool[Int.random(in: 0..<a.pool.count)]
             let mutant = depth >= 1 && Int.random(in: 0..<100) < 6 + depth * 2
@@ -609,6 +636,7 @@ struct FeedItem: Identifiable {
     }
 
     func spawnElite() {
+        if netGuest { return }   // ネット協力の敵はホストが出す
         let a = Area.of(areaIdx)
         let k = a.pool[Int.random(in: 0..<a.pool.count)]
         spawnFoe(k, SIMD3<Float>(0, 0, -4), elite: true)
@@ -618,6 +646,7 @@ struct FeedItem: Identifiable {
     }
 
     func spawnBoss() {
+        if netGuest { return }   // ネット協力の敵はホストが出す
         let k = Area.of(areaIdx).boss
         let f = spawnFoe(k, SIMD3<Float>(0, 0, -4.5))
         f.spawnT = 1.2
@@ -636,7 +665,7 @@ struct FeedItem: Identifiable {
             b.addChildNode(part(cyl(0.45, 0.9), UIColor.brown, 0, 0.45, 0))
             b.addChildNode(part(cyl(0.47, 0.08), UIColor(white: 0.25, alpha: 1), 0, 0.28, 0))
             b.addChildNode(part(cyl(0.47, 0.08), UIColor(white: 0.25, alpha: 1), 0, 0.72, 0))
-            b.simdPosition = SIMD3<Float>(Float.random(in: -7.5...7.5), 0, Float.random(in: -6.5...4))
+            b.simdPosition = SIMD3<Float>(Float.random(in: -7.5...7.5, using: &envRNG), 0, Float.random(in: -6.5...4, using: &envRNG))
             scene.rootNode.addChildNode(b)
             props.append(Prop(b, .barrel, 1))
         }
@@ -659,13 +688,19 @@ struct FeedItem: Identifiable {
 
     func addChests() {
         let spots: [SIMD3<Float>] = [SIMD3<Float>(-5, 0, -2), SIMD3<Float>(0, 0, -4.5), SIMD3<Float>(5, 0, -2)]
-        let mimic = Int.random(in: 0..<10) == 0 ? Int.random(in: 0..<3) : -1
-        let goldenIdx = Int.random(in: 0..<3)
+        let mimic = Int.random(in: 0..<10, using: &envRNG) == 0 ? Int.random(in: 0..<3, using: &envRNG) : -1
+        let goldenIdx = Int.random(in: 0..<3, using: &envRNG)
         for (i, s) in spots.enumerated() {
             let golden = i == goldenIdx
-            let n = chestNode(golden: golden)
+            if i != mimic {
+                // レア度付きの宝箱（全員同じ配置になるようシード付き乱数で決める）
+                let roll = Int.random(in: 0..<100, using: &envRNG) + areaIdx * 4 + depth * 4 + (golden ? 25 : 0)
+                spawnChest(roll >= 95 ? 3 : roll >= 75 ? 2 : roll >= 45 ? 1 : 0, at: s, exact: true)
+                continue
+            }
+            let n = chestNode(golden: false)
             n.simdPosition = s
-            n.name = i == mimic ? "mimic" : (golden ? "golden" : "chest")
+            n.name = "mimic"
             scene.rootNode.addChildNode(n)
             props.append(Prop(n, .chest, 1))
         }
@@ -682,7 +717,7 @@ struct FeedItem: Identifiable {
             for k in 0..<3 {
                 n.addChildNode(glow(cone(0, 0.18, 0.7), c, Float(k) * 0.35 - 0.35, 1.0, Float(k % 2) * 0.2))
             }
-            n.simdPosition = SIMD3<Float>(Float.random(in: -7.5...7.5), 0, Float.random(in: -6.5...3))
+            n.simdPosition = SIMD3<Float>(Float.random(in: -7.5...7.5, using: &envRNG), 0, Float.random(in: -6.5...3, using: &envRNG))
             scene.rootNode.addChildNode(n)
             props.append(Prop(n, .vein, 3))
         }
@@ -733,7 +768,7 @@ struct FeedItem: Identifiable {
         updateTimers(dt)
         cooldowns(dt)
         movePlayer(dt)
-        if attacking && attackCool <= 0 { attack() }
+        if (attacking || aiming) && attackCool <= 0 { attack() }
         updateShots(dt)
         updateFoes(dt)
         separate()
@@ -791,7 +826,7 @@ struct FeedItem: Identifiable {
         let len = simd_length(mv)
         if len > 1 { mv = mv / len }
         if len < 0.01 { mv = .zero }
-        let spd: Float = 6.2 * (1 + stats[.speed] / 100)
+        let spd: Float = 6.2 * (1 + stats[.speed] / 100) * artSpeedMul()
         if rollT > 0 {
             rollT -= dt
             p += rollDir * 17 * dt
@@ -828,6 +863,7 @@ struct FeedItem: Identifiable {
 
     func aimDir() -> SIMD3<Float> {
         let p = player.simdPosition
+        if aiming { return simd_normalize(SIMD3<Float>(Float(aimStick.width), 0, Float(aimStick.height))) }
         if let t = nearest(p, 16) { return dirTo(p, t.pos) }
         if pvp, let g = ghost { return dirTo(p, g.simdPosition) }
         return fwd()
@@ -841,12 +877,21 @@ struct FeedItem: Identifiable {
     }
 
     func attack() {
+        lastAtkT = time
+        if job == .bow && pro.arrows <= 0 {
+            attackCool = 0.4
+            popup("矢切れ", player.simdPosition, UIColor.orange, 1)
+            return
+        }
         FireNet.shared.atk += 1
         Sound.shared.play(.attack)
         let p = player.simdPosition
         let speedUp = 1 + stats[.aspd] / 100 + (stats.has(.rapid) ? 0.2 : 0)
         attackCool = job.interval / speedUp
-        if let t = nearest(p, job == .sword ? 4.4 : 16) {
+        if aiming {
+            let d = aimDir()
+            player.simdEulerAngles.y = atan2(d.x, d.z)
+        } else if let t = nearest(p, job == .sword ? 4.4 : 16) {
             let d = dirTo(p, t.pos)
             player.simdEulerAngles.y = atan2(d.x, d.z)
         } else if pvp, let g = ghost {
@@ -876,6 +921,7 @@ struct FeedItem: Identifiable {
             if pvp { pvpMelee(p, fw, reach, cosv, mult) }
             hitProps(p + fw * 1.2, 2.3)
         case .bow:
+            pro.arrows -= 1
             fire(aimDir(), speed: 30, mult: 1.0, pierce: 2 + extraPierce, aoe: 0, arrow: true, color: atkColor, heals: false)
             hitProps(p + fw * 1.4, 2.2)
         case .mage:
@@ -1058,6 +1104,9 @@ struct FeedItem: Identifiable {
     }
 
     func dealt(_ f: Foe, _ d: Float) {
+        let d = d * artDmgMul()
+        if fxT("vamp") > 0 { hp = min(maxHP, hp + d * 0.12) }
+        if netGuest && f.nid > 0 { FireNet.shared.queueDamage(f.nid, d) }   // ゲストの攻撃はホストの敵へ
         Sound.shared.play(d >= f.hp ? .kill : .hit)
         f.hp -= d
         if f.hp > 0 && f.hp < max(0.5, f.full * 0.003) { f.hp = 0 }   // ミリ残りは撃破扱い
@@ -1109,6 +1158,8 @@ struct FeedItem: Identifiable {
     }
 
     func hurt(_ amount: Float) {
+        let amount = amount * artTakenMul()
+        if fxT("mist") > 0 || fxT("ghost") > 0 { return }   // 透明化中は狙われない
         guard invuln <= 0, phase == .play else { return }
         if stats.has(.mirror) && Float.random(in: 0..<1) < 0.1 {
             popup("反射！", player.simdPosition, UIColor.cyan, 1.2)

@@ -114,9 +114,14 @@ extension Game {
 
     /// 倍率計算までは従来どおり。dropOrigin があれば床に落とし、拾ったときに加算する
     func addGold(_ n0: Int) {
-        let n = Int(Float(n0) * (1 + stats[.gold] / 100 + (stats.has(.greed) ? 0.3 : 0)))
+        let n = Int(Float(n0) * (1 + stats[.gold] / 100 + (stats.has(.greed) ? 0.3 : 0)) * artGoldMul())
         guard n > 0 else { return }
-        if let o = dropOrigin { spawnDrop(.coin(n), from: o); return }
+        if let o = dropOrigin {
+            spawnDrop(.coin(n), from: o)
+            if Float.random(in: 0..<1) < (job == .bow ? 0.3 : 0.1) { spawnDrop(.arrows(Int.random(in: 2...4)), from: o) }
+            if Float.random(in: 0..<1) < 0.015 { spawnChest(0, at: o) }
+            return
+        }
         collectCoin(n)
     }
 
@@ -152,6 +157,7 @@ extension Game {
         let el = Element.allCases[Int.random(in: 0..<Element.allCases.count)]
         var g = Gear.make(slot, tier: areaIdx, rarity: Gear.rollRarity(Gear.shifted(w, level: level)), element: el)
         g.iv = Int.random(in: 0...100)
+        if g.slot == .weapon && g.wtype == nil { g.wtype = Gear.randomType() }
         if let o = dropOrigin { spawnDrop(.gear(g), from: o); return }
         collectGear(g, quiet: false, announce: true)
     }
@@ -291,6 +297,7 @@ extension Game {
         bossFrac = 0
         give(.essence, 1 + (depth >= 2 ? 1 : 0))
         give(.core, 2)
+        spawnDrop(.artifact(rollArtifact(rarity: min(3, 1 + depth / 2 + (Float.random(in: 0..<1) < 0.25 ? 1 : 0)), area: areaIdx)), from: f.pos)   // ボス撃破で確定
         let cn = depth >= 1 && Float.random(in: 0..<1) < 0.25 ? 2 : 1
         spawnDrop(.core(areaIdx, cn), from: dropOrigin ?? f.pos)
         addGold(Int(200 * Float(areaIdx + 1) * (1 + Float(depth) * 0.3)))
@@ -500,6 +507,7 @@ extension Game {
                 return
             }
         }
+        if netGuest { return }   // 部屋の進行・扉・波はホストが決める
         if (room == .battle || room == .elite) && foes.isEmpty && !portalOpen && !spawning {
             if room == .battle && wave + 1 < waves {
                 wave += 1
@@ -594,6 +602,8 @@ enum DropPayload {
     case mat(Mat, Int, Int)     // 素材・品質(0〜2)・個数
     case core(Int, Int)         // 守護者の王核（エリア・個数）
     case gear(Gear)
+    case arrows(Int)
+    case artifact(ArtifactItem)
 }
 
 final class Drop {
@@ -687,6 +697,16 @@ extension Game {
             tint = [UIColor.white, UIColor.cyan, UIColor.orange][min(max(q, 0), 2)]
             beam = q == 2 ? 2.2 : q == 1 ? 1.3 : 0
             sparkle = q == 2
+        case .artifact(let a):
+            let base = dropUIImage(artifactDropKind(rarity: a.rarity)), ic = artifactUIImage(a.k)
+            tex = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64)).image { _ in
+                base?.draw(in: CGRect(x: 0, y: 0, width: 64, height: 64))
+                ic?.draw(in: CGRect(x: 14, y: 2, width: 36, height: 36))
+            }
+            size = 1.15; tint = a.uiColor; layers = 3
+            beam = [1.2, 1.8, 2.8, 4.2][a.rarity]; sparkle = a.rarity >= 2
+        case .arrows:
+            tex = dropUIImage(.arrows); size = 0.7; tint = UIColor.brown; layers = 4
         case .core:
             tex = IconUIImage("gem"); size = 0.95; tint = UIColor.systemPink; layers = 6; beam = 3.4; sparkle = true
         case .gear(let g):
@@ -752,6 +772,9 @@ extension Game {
         case .core(let a, let n):
             return DropInfo(id: d.id, iconSet: 1, icon: "gem", name: coreName(a) + (n > 1 ? " ×\(n)" : ""),
                             sub: "ボス限定素材", detail: "", color: Color.pink, rarity: 4, pickable: false)
+        case .artifact(let a):
+            return DropInfo(id: d.id, iconSet: 2, icon: "\(a.kind)", name: a.def.name, sub: "\(a.rarityName)　アーティファクト",
+                            detail: "個体値 \(a.iv)　" + (a.def.passive ? "パッシブ" : "CD \(String(format: "%.1f", a.cd))秒"), color: a.color, rarity: a.rarity + 1, pickable: pickable)
         default:
             return nil
         }
@@ -767,7 +790,8 @@ extension Game {
                 return
             }
         }
-        if drops.isEmpty {
+        chests.removeAll { c in if c.room != roomNo { c.node.removeFromParentNode(); return true }; return false }
+        if drops.isEmpty && chests.allSatisfy({ $0.opened }) {
             if nearDrop != nil { nearDrop = nil }
             return
         }
@@ -780,7 +804,7 @@ extension Game {
             let pos = d.node.simdPosition
             let dist = dist2(pos, p)
             switch d.payload {
-            case .coin, .mat:
+            case .coin, .mat, .arrows:
                 // 近づくと吸い寄せられて自動回収
                 if dist < 3.0 {
                     let dir = dirTo(pos, p)
@@ -792,22 +816,29 @@ extension Game {
                 }
             case .core:
                 if dist < 1.4 { collect(d) } else if dist < 3.4 && dist < bd { best = d; bd = dist }
-            case .gear:
+            case .gear, .artifact:
                 if dist < 3.4 && dist < bd { best = d; bd = dist }
             }
         }
         var info: DropInfo? = nil
         if let d = best { info = dropInfo(d, pickable: bd < 1.9) }
+        if let c = chests.filter({ !$0.opened }).min(by: { dist2($0.node.simdPosition, p) < dist2($1.node.simdPosition, p) }) {
+            let cd = dist2(c.node.simdPosition, p)
+            if cd < 3.4 && (info == nil || cd < bd) {
+                info = DropInfo(id: c.id, iconSet: 1, icon: "key", name: Chest.names[c.rarity], sub: "宝箱", detail: "近づいて拾うボタンで開封", color: Chest.colors[c.rarity], rarity: c.rarity + 1, pickable: cd < 1.9)
+            }
+        }
         if info != nearDrop { nearDrop = info }
     }
 
     /// 「拾う」ボタン：足元の装備を拾う
     func pickupNear() {
         let p = player.simdPosition
+        if let c = chests.first(where: { !$0.opened && dist2($0.node.simdPosition, p) < 1.95 }) { openChest(c); return }
         var best: Drop?
         var bd: Float = 1.95
         for d in drops where !d.collecting && d.age >= d.landT {
-            if case .gear = d.payload {
+            if d.payload.isEquip {
                 let dd = dist2(d.node.simdPosition, p)
                 if dd < bd { bd = dd; best = d }
             }
@@ -833,6 +864,13 @@ extension Game {
         switch d.payload {
         case .coin(let v):
             collectCoin(v)
+        case .artifact(let a):
+            pro.artifacts.append(a)
+            feedAdd("\(a.rarityName)の\(a.def.name)を入手", a.color)
+            if a.rarity >= 2 { showBanner("\(a.rarityName)", a.def.name) }
+        case .arrows(let n):
+            pro.arrows += n
+            feedAdd("矢 ×\(n)", Color.brown)
         case .mat(let m, let q, let c):
             collectMat(m, q, c, quiet: quiet)
         case .core(let a, let c):
@@ -853,5 +891,101 @@ extension Game {
         drops = []
         nearDrop = nil
         feedAdd("床に残ったドロップを回収した（\(all.count)個）", Color.gray)
+    }
+}
+
+extension Game {
+    /// ホストの敵一覧をゲストの画面へ反映する（個別生成はしない）
+    func applyHostFoes(_ rows: [[Any]]) {
+        func n(_ v: Any) -> Float { (v as? NSNumber)?.floatValue ?? 0 }
+        var ids = Set<Int>()
+        for r in rows where r.count >= 8 {
+            let nid = Int(n(r[0])); ids.insert(nid)
+            let pos = SIMD3<Float>(n(r[2]), 0, n(r[3]))
+            if let f = foes.first(where: { $0.nid == nid }) {
+                f.tgt = pos
+                f.hp = n(r[4])
+                if !f.boss { f.fill.simdScale.x = max(0.001, min(1, f.hp / f.full)) }
+                if f.boss { bossNow = f.hp; bossFrac = f.hp / f.full }
+            } else if let k = Kind(rawValue: (r[1] as? String) ?? "") {
+                let f = spawnFoe(k, pos, elite: n(r[6]) > 0)
+                f.nid = nid; f.mod = Int(n(r[7])); f.spawnT = 0; f.tgt = pos; f.hp = n(r[4])
+                if k.isBoss {
+                    bossName = k.name; bossLevel = f.level; bossWeak = f.frail
+                    bossNow = f.hp; bossMax = f.full; bossFrac = f.hp / f.full
+                    showBanner("⚠ WARNING ⚠", "\(k.name)　Lv\(f.level)")
+                }
+            }
+        }
+        for f in foes where f.nid > 0 && !ids.contains(f.nid) && f.hp > 0 { f.hp = 0 }   // ホスト側で撃破された
+    }
+
+    func hostFoeRows() -> [[Any]] {
+        foes.filter { $0.hp > 0 }.map { f in
+            [f.nid, f.kind.rawValue, (Double(f.pos.x) * 10).rounded() / 10, (Double(f.pos.z) * 10).rounded() / 10,
+             Int(f.hp), f.level, f.elite ? 1 : 0, f.mod] as [Any]
+        }
+    }
+}
+
+// MARK: - 宝箱（木/鉄/金/王家）
+
+final class Chest {
+    static let names = ["木の宝箱", "鉄の宝箱", "金の宝箱", "王家の宝箱"]
+    static let colors: [Color] = [Color(red: 0.7, green: 0.5, blue: 0.3), .gray, .yellow, .purple]
+    static let ui: [UIColor] = [.brown, .lightGray, .systemYellow, .systemPurple]
+    let id = UUID()
+    let node: SCNNode
+    let rarity: Int
+    let room: Int
+    var opened = false
+    init(node: SCNNode, rarity: Int, room: Int) { self.node = node; self.rarity = rarity; self.room = room }
+}
+
+extension Game {
+    /// 宝箱の配置の受け口。ダンジョン全体生成（区切りD）からも呼ぶ
+    func spawnChest(_ rarity: Int, at o: SIMD3<Float>, exact: Bool = false) {
+        let r = min(max(rarity, 0), 3)
+        let plane = SCNPlane(width: 1.7, height: 1.7)
+        plane.firstMaterial?.diffuse.contents = extraUIImage(chestAsset(rarity: r, opened: false))
+        plane.firstMaterial?.lightingModel = .constant
+        plane.firstMaterial?.isDoubleSided = true
+        plane.firstMaterial?.magnificationFilter = .nearest
+        let n = SCNNode(geometry: plane)
+        n.constraints = [SCNBillboardConstraint()]
+        var pos = exact ? o : clampArena(o + rnd(1.5)); pos.y = 0.85
+        n.simdPosition = pos
+        scene.rootNode.addChildNode(n)
+        if r >= 2 { pillar(pos, Chest.ui[r], 5, 0.5) }
+        chests.append(Chest(node: n, rarity: r, room: roomNo))
+        feedAdd("\(Chest.names[r])を発見！", Chest.colors[r])
+    }
+
+    func openChest(_ c: Chest) {
+        guard !c.opened else { return }
+        c.opened = true
+        (c.node.geometry as? SCNPlane)?.firstMaterial?.diffuse.contents = extraUIImage(chestAsset(rarity: c.rarity, opened: true))
+        let p = c.node.simdPosition
+        let r = c.rarity
+        let col = Chest.ui[r]
+        ring(p, 2.5 + Float(r) * 1.5, col, 0.6)
+        spark(p + SIMD3<Float>(0, 0.5, 0), col, 10 + r * 12, 0.15, 3)
+        if r >= 1 { pillar(p, col, 6 + Float(r) * 3, 0.8) }
+        if r >= 2 { screenFlash(Color(col).opacity(0.3)); shake = 0.3 }
+        Sound.shared.play(r >= 2 ? .level : .kill)
+        showBanner(Chest.names[r], "開封！")
+        let at = SIMD3<Float>(p.x, 0, p.z)
+        spawnDrop(.coin(Int.random(in: 20...40) * (r + 1) * (r + 1) * (1 + depth)), from: at)
+        spawnDrop(.arrows(3 + 2 * r), from: at)
+        let ore = Area.all[min(areaIdx, Area.all.count - 1)].ore
+        for _ in 0..<(1 + r) { spawnDrop(.mat(ore, Float.random(in: 0..<1) < 0.12 * Float(r) ? 1 : 0, Int.random(in: 2...4)), from: at) }
+        if Float.random(in: 0..<1) < [0.06, 0.2, 0.45, 0.85][r] { spawnDrop(.artifact(rollArtifact(rarity: r, area: areaIdx)), from: at) }
+        if Float.random(in: 0..<1) < [0.12, 0.4, 0.8, 1.0][r] {
+            var g = Gear.make(Slot.allCases.randomElement() ?? .weapon, tier: areaIdx, rarity: min(4, r + 1 + (Float.random(in: 0..<1) < 0.3 ? 1 : 0)), element: Element.allCases.randomElement() ?? .plain)
+            g.iv = Int.random(in: (r * 15)...100)
+            if g.slot == .weapon { g.wtype = Gear.randomType() }
+            spawnDrop(.gear(g), from: at)
+        }
+        c.node.runAction(.sequence([.wait(duration: 1.5), .fadeOut(duration: 0.5), .removeFromParentNode()]))
     }
 }

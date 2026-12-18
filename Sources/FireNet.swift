@@ -20,6 +20,28 @@ import SceneKit
     var area = 0, depth = 0
     var seed = 0                // 全員共通（ダンジョン生成への適用は今後）
     var atk = 0
+    private var fxSeq = 0
+    private var fxList: [[Int]] = []
+    private var seenFx: [String: Int] = [:]
+    func broadcastHeal(_ v: Float, at p: SIMD3<Float>) {
+        guard roomID != nil, fxList.count < 20 else { return }
+        fxList.append([0, Int(v), Int(p.x * 10), Int(p.z * 10)])
+    }
+    private var evSeq = 0
+    private var evList: [[Int]] = []
+    private var seenEv: [String: Int] = [:]
+    func queueDamage(_ nid: Int, _ d: Float) { if evList.count < 60 { evList.append([nid, Int(d)]) } }
+    func envSeed(_ n: Int, _ t: String) -> UInt64? {
+        guard roomID != nil else { return nil }
+        var h = UInt64(truncatingIfNeeded: seed) &* 1_000_003 &+ UInt64(n)
+        for u in t.utf8 { h = h &* 131 &+ UInt64(u) }
+        return h
+    }
+    private static func rows(_ x: Any?) -> [[Any]] {
+        if let a = x as? [Any] { return a.compactMap { $0 as? [Any] } }
+        if let d = x as? [String: Any] { return d.keys.sorted { (Int($0) ?? 0) < (Int($1) ?? 0) }.compactMap { d[$0] as? [Any] } }
+        return []
+    }
     private let me = String(UUID().uuidString.prefix(8))
     private var message = "", messageID = 0
     private var offset = 0.0    // サーバー時刻との差(ms)
@@ -89,7 +111,7 @@ import SceneKit
             d["z"] = (Double(p.z) * 10).rounded() / 10
             d["yaw"] = (Double(g.player.eulerAngles.y) * 10).rounded() / 10
             d["hp"] = Int(max(0, g.hp)); d["mhp"] = Int(g.maxHP)
-            d["j"] = g.job.rawValue; d["play"] = g.phase == .play; d["r"] = g.roomNo
+            d["ev"] = ["s": evSeq, "l": evList]; d["fx"] = ["s": fxSeq, "l": fxList]; d["j"] = g.job.rawValue; d["play"] = g.phase == .play; d["r"] = g.roomNo
         }
         return d
     }
@@ -146,29 +168,53 @@ import SceneKit
                             try await req("PATCH", "rooms/\(id)/meta", ["updatedAt": stamp, "n": key, "t": g.room.rawValue] as [String: Any])
                             sentRoom = key
                         }
+                        if g.phase == .play {
+                            try await req("PUT", "rooms/\(id)/foes", ["r": g.roomNo, "l": g.hostFoeRows()] as [String: Any])
+                        }
+                        for (pid, d) in all where pid != me {
+                            guard let ev = d["ev"] as? [String: Any] else { continue }
+                            let s = int(ev["s"])
+                            if s > seenEv[pid] ?? -1 {
+                                seenEv[pid] = s
+                                for row in Self.rows(ev["l"]) where row.count >= 2 {
+                                    let nid = int(row[0]), dmg = Float(int(row[1]))
+                                    if let f = g.foes.first(where: { $0.nid == nid && $0.hp > 0 }) {
+                                        g.popup("\(Int(dmg))", f.pos, UIColor.cyan, 1)
+                                        g.dealt(f, dmg)
+                                    }
+                                }
+                            }
+                        }
                         if tick % 10 == 0 {
                             for (pid, d) in (room["players"] as? [String: [String: Any]]) ?? [:] where now - num(d["seen"]) > 20_000 {
                                 try await req("DELETE", "rooms/\(id)/players/\(pid)")
                             }
                         }
                     } else if g.phase == .play, meta["n"] != nil {
-                        // ホストが部屋を移ったら付いていく
+                        // ホストの部屋に常に合わせる（ずれていたら毎回引き戻す）
                         let n = int(meta["n"])
-                        if n >= 0, n != hostRoom, let t = RoomType(rawValue: meta["t"] as? String ?? "") {
-                            if n != g.roomNo { g.roomNo = n; g.enterRoom(t) }
+                        if n >= 0, n != g.roomNo, let t = RoomType(rawValue: meta["t"] as? String ?? "") {
+                            g.roomNo = n; g.enterRoom(t)
                         }
                         hostRoom = n
+                        if let fo = room["foes"] as? [String: Any], int(fo["r"]) == g.roomNo {
+                            g.applyHostFoes(Self.rows(fo["l"]))
+                        }
                     }
                 }
                 if roomID != id { return }
+                let sentEv = evList.count
+                let sentFx = fxList.count
                 try await req("PUT", "rooms/\(id)/players/\(me)", myData)
                 fails = 0
+                if sentFx > 0 { fxList.removeFirst(min(sentFx, fxList.count)); fxSeq += 1 }
+                if sentEv > 0 { evList.removeFirst(min(sentEv, evList.count)); evSeq += 1 }
             } catch {
                 fails += 1
                 if fails >= 6 { end("通信が切れました"); return }
             }
             tick += 1
-            try? await Task.sleep(nanoseconds: 600_000_000)
+            try? await Task.sleep(nanoseconds: 400_000_000)
         }
     }
 
@@ -181,6 +227,13 @@ import SceneKit
             if let old = seenMsg[pid], mi > old { say("\(who)：\(clean(d["m"] as? String ?? "", 40))") }
             seenMsg[pid] = mi
             let a = int(d["a"])
+            if pid != me, let g = game, let fxd = d["fx"] as? [String: Any], int(fxd["s"]) > seenFx[pid] ?? -1 {
+                seenFx[pid] = int(fxd["s"])
+                for r in Self.rows(fxd["l"]) where r.count >= 4 && int(r[0]) == 0 {   // 回復の泉：周囲の仲間も回復
+                    let dx = Float(int(r[2])) / 10 - g.player.simdPosition.x, dz = Float(int(r[3])) / 10 - g.player.simdPosition.z
+                    if sqrt(dx * dx + dz * dz) < 6 { g.hp = min(g.maxHP, g.hp + Float(int(r[1]))); g.popup("+\(int(r[1]))", g.player.simdPosition, UIColor.green, 1.2) }
+                }
+            }
             let attacked = a > (seenAtk[pid] ?? a)
             seenAtk[pid] = a
             guard pid != me, let g = game, g.phase == .play, d["play"] as? Bool == true, int(d["r"]) == g.roomNo else { continue }
@@ -189,7 +242,7 @@ import SceneKit
             let n = nodes[pid] ?? avatar(who, Job(rawValue: int(d["j"])) ?? .sword)
             if n.parent == nil { n.position = target; g.scene.rootNode.addChildNode(n) }
             nodes[pid] = n
-            n.runAction(.move(to: target, duration: 0.6), forKey: "move")
+            n.runAction(.move(to: target, duration: 0.42), forKey: "move")
             n.eulerAngles.y = Float(num(d["yaw"]))
             if attacked { slash(n) }
         }

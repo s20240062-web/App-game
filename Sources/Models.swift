@@ -205,6 +205,7 @@ func foeModel(_ k: Kind, _ tint: UIColor) -> SCNNode {
 
 extension Game {
     func buildEnv() {
+        envRNG = EnvRNG(seed: FireNet.shared.envSeed(roomNo, room.rawValue))
         let a = Area.all[areaIdx]
         let root = scene.rootNode
         for c in root.childNodes where c !== camera { c.removeFromParentNode() }
@@ -246,7 +247,7 @@ extension Game {
         let tiles = [ga, gb, gc]
         for ix in 0..<9 {
             for iz in 0..<8 {
-                let g = (ix + iz) % 2 == 0 ? tiles[0] : (Int.random(in: 0..<5) == 0 ? tiles[2] : tiles[1])
+                let g = (ix + iz) % 2 == 0 ? tiles[0] : (Int.random(in: 0..<5, using: &envRNG) == 0 ? tiles[2] : tiles[1])
                 let t = SCNNode(geometry: g)
                 t.simdPosition = SIMD3<Float>(Float(ix * 2 - 8), -0.2, Float(iz * 2 - 7))
                 env.addChildNode(t)
@@ -370,8 +371,8 @@ extension Game {
                 }
             }
             for _ in 0..<12 {
-                let r = CGFloat.random(in: 0.15...0.4)
-                let rock = part(ball(r), UIColor(white: CGFloat.random(in: 0.25...0.4), alpha: 1), Float.random(in: -8.6...8.6), Float(r) * 0.4, Float.random(in: -7.5...7.5))
+                let r = CGFloat.random(in: 0.15...0.4, using: &envRNG)
+                let rock = part(ball(r), UIColor(white: CGFloat.random(in: 0.25...0.4, using: &envRNG), alpha: 1), Float.random(in: -8.6...8.6, using: &envRNG), Float(r) * 0.4, Float.random(in: -7.5...7.5, using: &envRNG))
                 rock.simdScale = SIMD3<Float>(1, 0.6, 1)
                 env.addChildNode(rock)
             }
@@ -380,9 +381,9 @@ extension Game {
         case 1:
             for _ in 0..<9 {
                 let side: Float = Bool.random() ? -1 : 1
-                let x = side * Float.random(in: 8.0...9.3), z = Float.random(in: -8...8)
+                let x = side * Float.random(in: 8.0...9.3, using: &envRNG), z = Float.random(in: -8...8, using: &envRNG)
                 for k in 0..<3 {
-                    let h = CGFloat.random(in: 0.8...2.4)
+                    let h = CGFloat.random(in: 0.8...2.4, using: &envRNG)
                     let c = cone(0, 0.28, h)
                     let cr = glow(c, UIColor(red: 0.55, green: 0.85, blue: 1, alpha: 1), x + Float(k) * 0.35 * side, Float(h) / 2, z + Float(k) * 0.2)
                     c.firstMaterial?.transparency = 0.8
@@ -390,7 +391,7 @@ extension Game {
                 }
             }
             for _ in 0..<8 {
-                env.addChildNode(part(box(CGFloat.random(in: 0.6...1.6), 0.06, CGFloat.random(in: 0.6...1.6)), UIColor(white: 0.92, alpha: 1), Float.random(in: -8...8), 0.02, Float.random(in: -7...7)))
+                env.addChildNode(part(box(CGFloat.random(in: 0.6...1.6, using: &envRNG), 0.06, CGFloat.random(in: 0.6...1.6, using: &envRNG)), UIColor(white: 0.92, alpha: 1), Float.random(in: -8...8, using: &envRNG), 0.02, Float.random(in: -7...7, using: &envRNG)))
             }
         case 2:
             let lava = UIColor(red: 1, green: 0.4, blue: 0.08, alpha: 1)
@@ -398,31 +399,31 @@ extension Game {
             env.addChildNode(glow(box(1.4, 0.05, 15), lava, 8.2, 0.03, 0))
             for _ in 0..<7 {
                 let side: Float = Bool.random() ? -1 : 1
-                let h = CGFloat.random(in: 1.0...2.6)
-                env.addChildNode(part(cone(0, 0.3, h), UIColor(white: 0.05, alpha: 1), side * Float.random(in: 7.5...9.2), Float(h) / 2, Float.random(in: -8...8)))
+                let h = CGFloat.random(in: 1.0...2.6, using: &envRNG)
+                env.addChildNode(part(cone(0, 0.3, h), UIColor(white: 0.05, alpha: 1), side * Float.random(in: 7.5...9.2, using: &envRNG), Float(h) / 2, Float.random(in: -8...8, using: &envRNG)))
             }
         case 3:
             // 毒沼：苔の塚、枯れ木、光る毒キノコ、毒だまり
             for _ in 0..<10 {
-                let m = part(ball(CGFloat.random(in: 0.4...0.9)), UIColor(red: 0.2, green: 0.35, blue: 0.15, alpha: 1), Float.random(in: -9...9), 0.1, Float.random(in: -8...8))
+                let m = part(ball(CGFloat.random(in: 0.4...0.9, using: &envRNG)), UIColor(red: 0.2, green: 0.35, blue: 0.15, alpha: 1), Float.random(in: -9...9, using: &envRNG), 0.1, Float.random(in: -8...8, using: &envRNG))
                 m.simdScale = SIMD3<Float>(1, 0.4, 1)
                 env.addChildNode(m)
             }
             for _ in 0..<6 {
                 let side: Float = Bool.random() ? -1 : 1
-                let x = side * Float.random(in: 8.2...9.4), z = Float.random(in: -8...8)
+                let x = side * Float.random(in: 8.2...9.4, using: &envRNG), z = Float.random(in: -8...8, using: &envRNG)
                 env.addChildNode(part(cone(0.08, 0.25, 3.2), UIColor(red: 0.25, green: 0.18, blue: 0.1, alpha: 1), x, 1.6, z))
                 let br = part(box(1.2, 0.1, 0.1), UIColor(red: 0.25, green: 0.18, blue: 0.1, alpha: 1), x - side * 0.5, 2.4, z)
                 br.simdEulerAngles.z = side * 0.5
                 env.addChildNode(br)
             }
             for _ in 0..<9 {
-                let x = Float.random(in: -9...9), z = Float.random(in: -8...8)
+                let x = Float.random(in: -9...9, using: &envRNG), z = Float.random(in: -8...8, using: &envRNG)
                 env.addChildNode(part(cyl(0.05, 0.4), UIColor(white: 0.8, alpha: 1), x, 0.2, z))
                 env.addChildNode(glow(ball(0.22), UIColor(red: 0.5, green: 1, blue: 0.3, alpha: 1), x, 0.45, z))
             }
             for _ in 0..<5 {
-                env.addChildNode(glow(box(CGFloat.random(in: 1...2.4), 0.03, CGFloat.random(in: 1...2.4)), UIColor(red: 0.3, green: 0.6, blue: 0.2, alpha: 1), Float.random(in: -7...7), 0.02, Float.random(in: -6...6)))
+                env.addChildNode(glow(box(CGFloat.random(in: 1...2.4, using: &envRNG), 0.03, CGFloat.random(in: 1...2.4, using: &envRNG)), UIColor(red: 0.3, green: 0.6, blue: 0.2, alpha: 1), Float.random(in: -7...7, using: &envRNG), 0.02, Float.random(in: -6...6, using: &envRNG)))
             }
         case 4:
             // 雷鳴の塔：石柱、避雷針、床の魔法陣
@@ -448,38 +449,38 @@ extension Game {
             for z: Float in [-6, -2, 2, 6] {
                 for s: Float in [-8.6, 8.6] {
                     let c = part(box(1.0, 0.6, 2.2), UIColor(red: 0.2, green: 0.16, blue: 0.13, alpha: 1), s, 0.3, z)
-                    c.simdEulerAngles.y = Float.random(in: -0.15...0.15)
+                    c.simdEulerAngles.y = Float.random(in: -0.15...0.15, using: &envRNG)
                     env.addChildNode(c)
                 }
             }
             for _ in 0..<8 {
-                let g = part(box(0.6, 1.0, 0.2), UIColor(white: 0.35, alpha: 1), Float.random(in: -7...7), 0.5, Float.random(in: -7...6))
-                g.simdEulerAngles.z = Float.random(in: -0.2...0.2)
+                let g = part(box(0.6, 1.0, 0.2), UIColor(white: 0.35, alpha: 1), Float.random(in: -7...7, using: &envRNG), 0.5, Float.random(in: -7...6, using: &envRNG))
+                g.simdEulerAngles.z = Float.random(in: -0.2...0.2, using: &envRNG)
                 env.addChildNode(g)
             }
             for _ in 0..<8 {
-                let x = Float.random(in: -8...8), z = Float.random(in: -7...7)
+                let x = Float.random(in: -8...8, using: &envRNG), z = Float.random(in: -7...7, using: &envRNG)
                 env.addChildNode(part(ball(0.18), UIColor(red: 0.9, green: 0.88, blue: 0.8, alpha: 1), x, 0.15, z))
                 env.addChildNode(part(ball(0.18), UIColor(red: 0.9, green: 0.88, blue: 0.8, alpha: 1), x + 0.25, 0.15, z + 0.1))
             }
             for _ in 0..<8 {
-                let x = Float.random(in: -8.5...8.5), z = Float.random(in: -7.5...7.5)
+                let x = Float.random(in: -8.5...8.5, using: &envRNG), z = Float.random(in: -7.5...7.5, using: &envRNG)
                 env.addChildNode(part(cyl(0.06, 0.4), UIColor(white: 0.85, alpha: 1), x, 0.2, z))
                 env.addChildNode(glow(cone(0, 0.06, 0.18), UIColor(red: 0.4, green: 0.95, blue: 0.9, alpha: 1), x, 0.5, z))
             }
         default:
             // 虚空：浮遊水晶、裂け目、光球
             for _ in 0..<10 {
-                let h = CGFloat.random(in: 0.8...2.2)
+                let h = CGFloat.random(in: 0.8...2.2, using: &envRNG)
                 let c = cone(0, 0.3, h)
                 c.firstMaterial?.transparency = 0.8
-                let n = glow(c, UIColor(red: 0.7, green: 0.3, blue: 1, alpha: 1), Float.random(in: -9...9), Float.random(in: 1.5...4), Float.random(in: -9...8))
+                let n = glow(c, UIColor(red: 0.7, green: 0.3, blue: 1, alpha: 1), Float.random(in: -9...9, using: &envRNG), Float.random(in: 1.5...4, using: &envRNG), Float.random(in: -9...8, using: &envRNG))
                 n.simdEulerAngles.x = Float.pi
                 env.addChildNode(n)
             }
             for _ in 0..<5 {
-                let l = glow(box(0.08, 0.03, CGFloat.random(in: 2...5)), UIColor(red: 0.8, green: 0.4, blue: 1, alpha: 1), Float.random(in: -8...8), 0.03, Float.random(in: -7...6))
-                l.simdEulerAngles.y = Float.random(in: 0...3.14)
+                let l = glow(box(0.08, 0.03, CGFloat.random(in: 2...5, using: &envRNG)), UIColor(red: 0.8, green: 0.4, blue: 1, alpha: 1), Float.random(in: -8...8, using: &envRNG), 0.03, Float.random(in: -7...6, using: &envRNG))
+                l.simdEulerAngles.y = Float.random(in: 0...3.14, using: &envRNG)
                 env.addChildNode(l)
             }
             env.addChildNode(glow(SCNTorus(ringRadius: 6, pipeRadius: 0.05), UIColor(red: 0.7, green: 0.3, blue: 1, alpha: 1), 0, 0.03, 0))
@@ -520,3 +521,20 @@ extension UIColor {
         return UIColor(red: min(1, r + amount), green: min(1, g + amount), blue: min(1, b + amount), alpha: 1)
     }
 }
+
+/// 部屋の見た目と小物配置用。Firebase部屋ではシードから決まり、全員同じになる
+struct EnvRNG: RandomNumberGenerator {
+    var s: UInt64 = 0
+    var seeded = false
+    init() {}
+    init(seed: UInt64?) { if let v = seed { s = v; seeded = true } }
+    mutating func next() -> UInt64 {
+        guard seeded else { return UInt64.random(in: .min ... .max) }
+        s &+= 0x9E3779B97F4A7C15
+        var z = s
+        z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+        z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+        return z ^ (z >> 31)
+    }
+}
+var envRNG = EnvRNG()

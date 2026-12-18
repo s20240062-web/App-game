@@ -510,6 +510,9 @@ struct Gear: Codable, Identifiable {
     var roll: Float
     var locked = false
     var uid: String? = nil
+    var wtype: Int? = nil     // 武器種 0剣 1弓 2杖 3聖具（旧装備はnil＝剣）
+    var typeTag: String { ["剣", "弓", "杖", "聖具"][min(max(wtype ?? 0, 0), 3)] }
+    static func randomType() -> Int { [0, 0, 1, 1, 2, 3].randomElement()! }
     var iv: Int? = nil        // 個体値0〜100（旧装備はnil＝標準）
     var core: Bool? = nil     // 王核で鍛えた装備
 
@@ -517,7 +520,7 @@ struct Gear: Codable, Identifiable {
     var ivRank: String { ivValue >= 95 ? "S" : ivValue >= 80 ? "A" : ivValue >= 55 ? "B" : ivValue >= 30 ? "C" : "D" }
     var ivText: String { "個体値 \(ivValue)（\(ivRank)）性能\(85 + ivValue * 30 / 100)%" }
 
-    enum CodingKeys: String, CodingKey { case id, slot, tier, rarity, element, plus, affixes, skills, roll, locked, uid, iv, core }
+    enum CodingKeys: String, CodingKey { case id, slot, tier, rarity, element, plus, affixes, skills, roll, locked, uid, iv, core, wtype }
 
     static let rarityNames = ["並", "良", "希少", "英雄", "伝説", "神話"]
     static let rarityColors: [UIColor] = [UIColor(white: 0.78, alpha: 1), UIColor.systemGreen, UIColor.systemBlue, UIColor.systemPurple, UIColor.systemOrange, UIColor.systemPink]
@@ -626,6 +629,7 @@ extension Gear {
         locked = c.get(.locked, false)
         uid = c.get(.uid, String?.none)
         iv = c.get(.iv, Int?.none)
+        wtype = c.get(.wtype, Int?.none)
         core = c.get(.core, Bool?.none)
     }
 }
@@ -661,13 +665,17 @@ struct Progress: Codable {
     var pvpWins = 0
     var pvpLosses = 0
     var uniques: [String] = []
+    var arrows = 10
+    var artifacts: [ArtifactItem] = []
+    var artSlots: [UUID?] = [nil, nil, nil]
+    var artGiven = false
     var hiMats: [String: Int] = [:]   // 上質・極上（標準は従来の mats）
     var cores: [String: Int] = [:]    // ボス限定の王核（キーはエリア番号）
     var pity = 0
     var puzzles = 0
 
     enum CodingKeys: String, CodingKey {
-        case level, xp, hiMats, cores, points, gold, potions, souls, mats, gear, eqW, eqA, eqC, eqHead, eqArms, eqLegs, eqFeet, perks, kills, maxLv
+        case level, xp, arrows, artifacts, artSlots, artGiven, hiMats, cores, points, gold, potions, souls, mats, gear, eqW, eqA, eqC, eqHead, eqArms, eqLegs, eqFeet, perks, kills, maxLv
         case cleared, depth, clears, job, bestDPS, runs, shop, pvpWins, pvpLosses, uniques, pity, puzzles
     }
 
@@ -715,7 +723,7 @@ struct Progress: Codable {
         case .feet: return \Progress.eqFeet
         }
     }
-    mutating func equip(_ g: Gear) { self[keyPath: Progress.eqPath(g.slot)] = g.id }
+    mutating func equip(_ g: Gear) { self[keyPath: Progress.eqPath(g.slot)] = g.id; if g.slot == .weapon { job = g.wtype ?? 0 } }
     mutating func unequip(_ s: Slot) { if s != .weapon { self[keyPath: Progress.eqPath(s)] = nil } }
     /// 装備中のシリーズ（ティア）ごとの部位数
     var setCounts: [Int: Int] {
@@ -874,7 +882,7 @@ struct Progress: Codable {
         gold >= r.gold && r.mats.allSatisfy { count($0.0, grade: grade) >= $0.1 } && (!core || coreCount(tier) > 0)
     }
     @discardableResult
-    mutating func craft(_ slot: Slot, _ tier: Int, _ element: Element, fine: Bool, grade: Int = 0, core: Bool = false) -> Gear? {
+    mutating func craft(_ slot: Slot, _ tier: Int, _ element: Element, fine: Bool, grade: Int = 0, core: Bool = false, wtype: Int = 0) -> Gear? {
         let t = min(max(tier, 0), tierMax)
         let r = Progress.recipe(slot, t, element, fine: fine)
         guard canCraft(r, tier: t, grade: grade, core: core) else { return nil }
@@ -886,6 +894,7 @@ struct Progress: Codable {
         var g = Gear.make(slot, tier: t, rarity: rarity, element: element)
         g.iv = Int.random(in: (core ? 70 : grade * 30)...100)
         if core { g.core = true }
+        if slot == .weapon { g.wtype = wtype }
         addGear(g)
         return g
     }
@@ -953,7 +962,7 @@ extension Progress {
         gold = c.get(.gold, 0); potions = c.get(.potions, 3); souls = c.get(.souls, 0)
         mats = c.get(.mats, [String: Int]())
         gear = c.get(.gear, [Gear]())
-        hiMats = c.get(.hiMats, [String: Int]()); cores = c.get(.cores, [String: Int]())
+        arrows = c.get(.arrows, 10); artifacts = c.get(.artifacts, [ArtifactItem]()); artSlots = c.get(.artSlots, [UUID?](repeating: nil, count: 3)); artGiven = c.get(.artGiven, false); hiMats = c.get(.hiMats, [String: Int]()); cores = c.get(.cores, [String: Int]())
         eqW = c.get(.eqW, UUID?.none); eqA = c.get(.eqA, UUID?.none); eqC = c.get(.eqC, UUID?.none)
         eqHead = c.get(.eqHead, UUID?.none); eqArms = c.get(.eqArms, UUID?.none)
         eqLegs = c.get(.eqLegs, UUID?.none); eqFeet = c.get(.eqFeet, UUID?.none)
