@@ -950,7 +950,7 @@ extension Game {
         plane.firstMaterial?.diffuse.contents = extraUIImage(chestAsset(rarity: r, opened: false))
         plane.firstMaterial?.lightingModel = .constant
         plane.firstMaterial?.isDoubleSided = true
-        plane.firstMaterial?.magnificationFilter = .nearest
+        plane.firstMaterial?.diffuse.magnificationFilter = .nearest
         let n = SCNNode(geometry: plane)
         n.constraints = [SCNBillboardConstraint()]
         var pos = exact ? o : clampArena(o + rnd(1.5)); pos.y = 0.85
@@ -970,7 +970,7 @@ extension Game {
         let col = Chest.ui[r]
         ring(p, 2.5 + Float(r) * 1.5, col, 0.6)
         spark(p + SIMD3<Float>(0, 0.5, 0), col, 10 + r * 12, 0.15, 3)
-        if r >= 1 { pillar(p, col, 6 + Float(r) * 3, 0.8) }
+        if r >= 1 { pillar(p, col, CGFloat(6 + Float(r) * 3), 0.8) }
         if r >= 2 { screenFlash(Color(col).opacity(0.3)); shake = 0.3 }
         Sound.shared.play(r >= 2 ? .level : .kill)
         showBanner(Chest.names[r], "開封！")
