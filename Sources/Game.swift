@@ -1104,7 +1104,8 @@ struct FeedItem: Identifiable {
     }
 
     func dealt(_ f: Foe, _ d: Float) {
-        let d = d * artDmgMul()
+        let d = d * artDmgMul() * skillDmgMul(f)
+        skillOnHit(f, d)
         if fxT("vamp") > 0 { hp = min(maxHP, hp + d * 0.12) }
         if netGuest && f.nid > 0 { FireNet.shared.queueDamage(f.nid, d) }   // ゲストの攻撃はホストの敵へ
         Sound.shared.play(d >= f.hp ? .kill : .hit)
@@ -1159,6 +1160,8 @@ struct FeedItem: Identifiable {
 
     func hurt(_ amount: Float) {
         let amount = amount * artTakenMul()
+        let ev = pro.skillLv("evasion")
+        if ev > 0 && Float.random(in: 0..<1) < 0.02 * Float(ev) { popup("回避", player.simdPosition, UIColor.white, 1); return }
         if fxT("mist") > 0 || fxT("ghost") > 0 { return }   // 透明化中は狙われない
         guard invuln <= 0, phase == .play else { return }
         if stats.has(.mirror) && Float.random(in: 0..<1) < 0.1 {
@@ -1210,7 +1213,7 @@ struct FeedItem: Identifiable {
     func usePotion() {
         guard phase == .play, !paused, pro.potions > 0, hp < maxHP else { return }
         if !(stats.has(.alchemist) && Int.random(in: 0..<5) == 0) { pro.potions -= 1 }
-        heal(maxHP * 0.45 * (1 + stats[.potion] / 100) * (stats.has(.alchemist) ? 1.5 : 1))
+        heal(maxHP * 0.45 * (1 + stats[.potion] / 100) * (stats.has(.alchemist) ? 1.5 : 1) * healMul())
         ring(player.simdPosition, 2, UIColor.green, 0.5)
         spark(player.simdPosition + SIMD3<Float>(0, 1, 0), UIColor.green, 20, 0.12, 3)
         feedAdd("🧪 回復薬を使った（残り\(pro.potions)）", .green)

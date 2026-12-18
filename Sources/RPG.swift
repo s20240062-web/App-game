@@ -653,6 +653,7 @@ struct Progress: Codable {
     var eqLegs: UUID?
     var eqFeet: UUID?
     var perks: [String: Int] = [:]
+    var skills: [String: Int] = [:]    // スキルツリー追加分（perksは既存のまま）
     var kills: [String: Int] = [:]
     var maxLv: [String: Int] = [:]
     var cleared = 0
@@ -675,7 +676,7 @@ struct Progress: Codable {
     var puzzles = 0
 
     enum CodingKeys: String, CodingKey {
-        case level, xp, arrows, artifacts, artSlots, artGiven, hiMats, cores, points, gold, potions, souls, mats, gear, eqW, eqA, eqC, eqHead, eqArms, eqLegs, eqFeet, perks, kills, maxLv
+        case level, xp, arrows, artifacts, artSlots, artGiven, hiMats, cores, points, gold, potions, souls, mats, gear, eqW, eqA, eqC, eqHead, eqArms, eqLegs, eqFeet, perks, skills, kills, maxLv
         case cleared, depth, clears, job, bestDPS, runs, shop, pvpWins, pvpLosses, uniques, pity, puzzles
     }
 
@@ -743,6 +744,7 @@ struct Progress: Codable {
         if level > (maxLv[k.rawValue] ?? 0) { maxLv[k.rawValue] = level }
     }
     func perkLevel(_ id: String) -> Int { perks[id] ?? 0 }
+    func skillLv(_ id: String) -> Int { skills[id] ?? 0 }
 
     func stats() -> Stats {
         var s = Stats()
@@ -763,6 +765,7 @@ struct Progress: Codable {
             if n >= 6 { s[b.six.0] += b.six.1 }
         }
         for p in Perk.all { s[p.stat] += Float(perkLevel(p.id)) * p.per }
+        s[.crit] += Float(skillLv("critical"))
         if s.has(.lucky) { s[.drop] += 25 }
         return s
     }
@@ -951,7 +954,8 @@ struct Progress: Codable {
         for p in Perk.all {
             for l in 0..<perkLevel(p.id) { refund += Perk.cost(l) }
         }
-        gold -= resetCost; points += refund; perks = [:]
+        for n in SkillTree.extra { for l in 0..<skillLv(n.id) { refund += n.cost(l) } }
+        gold -= resetCost; points += refund; perks = [:]; skills = [:]
     }
 }
 
@@ -966,7 +970,7 @@ extension Progress {
         eqW = c.get(.eqW, UUID?.none); eqA = c.get(.eqA, UUID?.none); eqC = c.get(.eqC, UUID?.none)
         eqHead = c.get(.eqHead, UUID?.none); eqArms = c.get(.eqArms, UUID?.none)
         eqLegs = c.get(.eqLegs, UUID?.none); eqFeet = c.get(.eqFeet, UUID?.none)
-        perks = c.get(.perks, [String: Int]()); kills = c.get(.kills, [String: Int]())
+        perks = c.get(.perks, [String: Int]()); skills = c.get(.skills, [String: Int]()); kills = c.get(.kills, [String: Int]())
         maxLv = c.get(.maxLv, [String: Int]())
         cleared = c.get(.cleared, 0); depth = c.get(.depth, 0); clears = c.get(.clears, 0)
         job = c.get(.job, 0); bestDPS = c.get(.bestDPS, 0); runs = c.get(.runs, 0)

@@ -435,7 +435,7 @@ struct HubView: View {
         else if tab == 1 { InventoryView(game: game) }
         else if tab == 2 { ForgeView(game: game) }
         else if tab == 3 { ShopView(game: game) }
-        else if tab == 4 { PerkView(game: game) }
+        else if tab == 4 { SkillTreeView(game: game) }
         else if tab == 5 { DexView(game: game) }
         else { OnlineView(game: game, net: net) }
     }

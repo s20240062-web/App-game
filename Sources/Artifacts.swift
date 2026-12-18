@@ -88,15 +88,17 @@ extension DropPayload { var isEquip: Bool { if case .gear = self { return true }
 
 extension Game {
     func fxT(_ k: String) -> Float { afx[k] ?? 0 }
-    func artTakenMul() -> Float { fxT("shield") > 0 ? 0.3 : 1 }
+    func artTakenMul() -> Float { (fxT("shield") > 0 ? 0.3 : 1) * (1 - 0.03 * Float(pro.skillLv("shield_path"))) }
     func artDmgMul() -> Float { (fxT("berserk") > 0 ? afxV["berserk", default: 1] : 1) * (fxT("giant") > 0 ? 1.3 : 1) }
-    func artSpeedMul() -> Float { (fxT("boots") > 0 ? afxV["boots", default: 1.4] : 1) * (fxT("ghost") > 0 ? 1.3 : 1) }
+    func artSpeedMul() -> Float { (fxT("boots") > 0 ? afxV["boots", default: 1.4] : 1) * (fxT("ghost") > 0 ? 1.3 : 1) * (1 + 0.02 * Float(pro.skillLv("movement"))) }
     func artGoldMul() -> Float { 1 + pro.fortuneBonus }
 
     func tickArtifacts(_ dt: Float) {
+        let rg = pro.skillLv("hp_regen")
+        if rg > 0 && hp > 0 && hp < maxHP { hp = min(maxHP, hp + maxHP * 0.002 * Float(rg) * dt) }
         for i in 0..<3 where cdArtifact[i] > 0 && cdArtifact[i] < 9000 { cdArtifact[i] = max(0, cdArtifact[i] - dt) }
         for (k, v) in afx { afx[k] = v - dt < 0 ? nil : v - dt }
-        for i in 0..<3 where cdArtifact[i] > 9000 && afx["lock\(i)"] == nil { cdArtifact[i] = pro.artifact(i)?.cd ?? 0 }
+        for i in 0..<3 where cdArtifact[i] > 9000 && afx["lock\(i)"] == nil { cdArtifact[i] = pro.artifact(i).map { artCD($0) } ?? 0 }
         if fxT("mist") > 0 && time - lastAtkT > 2 { afx["mist"] = nil }
         player.opacity = fxT("mist") > 0 || fxT("ghost") > 0 ? 0.35 : 1
         if fxT("giant") <= 0 && player.scale.x > 1.01 { player.scale = SCNVector3(1, 1, 1) }
@@ -139,7 +141,7 @@ extension Game {
             }
             shake = 0.25
         case .healing_spring:
-            let v = maxHP * (0.25 + 0.35 * q)
+            let v = maxHP * (0.25 + 0.35 * q) * healMul()
             hp = min(maxHP, hp + v); ring(p, 5, UIColor.green, 0.8); spark(p, UIColor.green, 24, 0.15, 3)
             popup("+\(Int(v))", p, UIColor.green, 1.3)
             FireNet.shared.broadcastHeal(v, at: p)
@@ -192,7 +194,7 @@ extension Game {
             afx["lock\(i)"] = 30   // 召喚が消えてからCD
         case .fortune: break
         }
-        cdArtifact[i] = lock ? 9999 : a.cd
+        cdArtifact[i] = lock ? 9999 : artCD(a)
     }
 }
 
@@ -259,5 +261,39 @@ struct ArtifactSheet: View {
                 }
             }
         }.padding(12).background(Color(white: 0.08).ignoresSafeArea()).foregroundStyle(.white)
+    }
+}
+
+// MARK: - スキルツリーの効果
+
+extension Game {
+    func healMul() -> Float { 1 + 0.1 * Float(pro.skillLv("heal_path")) }
+    func artCD(_ a: ArtifactItem) -> Float { a.cd * (1 - 0.04 * Float(pro.skillLv("artifact_cd"))) }
+
+    /// 剣/弓/魔法の道・属性の道・防御貫通・ボス特効
+    func skillDmgMul(_ f: Foe) -> Float {
+        func lv(_ id: String) -> Float { Float(pro.skillLv(id)) }
+        var m: Float = 1 + 0.03 * lv("armor_pierce")
+        switch job.rawValue {
+        case 0: m += 0.05 * lv("sword_path")
+        case 1: m += 0.06 * lv("bow_path")
+        default: m += 0.06 * lv("magic_path")
+        }
+        switch stats.element {
+        case .fire: m += 0.06 * lv("flame_path")
+        case .ice: m += 0.06 * lv("ice_path")
+        case .bolt: m += 0.06 * lv("lightning_path")
+        case .plain: break
+        }
+        if f.boss { m += 0.06 * lv("boss_slayer") }
+        return m
+    }
+
+    /// 毒の道（最大HP割合ダメージ。ボスには3割）と吸血（撃破時回復）
+    func skillOnHit(_ f: Foe, _ d: Float) {
+        let pz = pro.skillLv("poison_path")
+        if pz > 0 && f.hp > d { f.hp -= f.full * 0.002 * Float(pz) * (f.boss ? 0.3 : 1) }
+        let vp = pro.skillLv("vampirism")
+        if vp > 0 && d >= f.hp { hp = min(maxHP, hp + maxHP * 0.01 * Float(vp)) }
     }
 }
